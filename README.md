@@ -69,6 +69,21 @@ The script installs Docker, opens ports 80 and 443, clones the repository and st
 
 HTTPS is required: the vault relies on Web Crypto, and installing the PWA needs a secure origin.
 
+### Self-hosting on Windows with Tailscale
+
+For a private setup on an always-on PC, reachable only from devices on your tailnet:
+
+1. Clone the repository, then `npm ci && npm run build`.
+2. Create `.env` with `PORT=3000`, `HOST=127.0.0.1` and `TRUST_PROXY=1`.
+3. Register `deploy/windows/start.ps1` as a scheduled task that runs at logon:
+   ```powershell
+   $action = New-ScheduledTaskAction -Execute powershell.exe -Argument '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\path\to\mi-studio\deploy\windows\start.ps1"'
+   Register-ScheduledTask -TaskName 'MI Studio' -Action $action -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME) -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0)
+   ```
+4. Enable MagicDNS and HTTPS certificates in the Tailscale admin console, then run `tailscale serve --bg 3000`. The app is served at `https://<machine>.<tailnet>.ts.net`.
+
+Server output goes to `data/server.log`.
+
 ## Security
 
 - Passwords hashed with scrypt. Sessions are opaque tokens stored hashed, in `httpOnly` / `SameSite=Lax` cookies, with a 30-day sliding expiry.

@@ -154,8 +154,8 @@ app.onError((err, c) => {
 
 // Boot
 scheduleBackups();
-const server = serve({ fetch: app.fetch, port: env.port }, (info) => {
-  console.log(`Listening on http://localhost:${info.port}`);
+const server = serve({ fetch: app.fetch, port: env.port, hostname: env.host }, (info) => {
+  console.log(`Listening on http://${env.host ?? 'localhost'}:${info.port}`);
   console.log(`Data directory: ${env.dataDir}`);
 });
 

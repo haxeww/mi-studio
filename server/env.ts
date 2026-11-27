@@ -6,6 +6,8 @@ const dataDir = path.resolve(root, process.env.DATA_DIR ?? 'data');
 export const env = {
   root,
   port: Number(process.env.PORT ?? 3000),
+  // Bind address. Use 127.0.0.1 when a local proxy (Caddy, tailscale serve) fronts the app.
+  host: process.env.HOST || undefined,
   dataDir,
   dbFile: path.join(dataDir, 'mi-design.db'),
   uploadsDir: path.join(dataDir, 'uploads'),
