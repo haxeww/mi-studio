@@ -14,12 +14,14 @@ interface Scope {
   sql: Sql;
   tx: Sql | null;
   defer: (task: Promise<unknown>) => void;
+  /** Tail of the queries sent on this connection (see serial()). */
+  queue: { tail: Promise<unknown> };
 }
 
 const als = new AsyncLocalStorage<Scope>();
 
 /**
- * One client per Worker request (max 1, queries are pipelined), or a small pool under Node.
+ * One client per Worker request (max 1), or a small pool under Node.
  * The transaction pooler does not keep prepared statements, hence `prepare: false`.
  * COUNT/SUM come back as int8/numeric: money and counts here stay far below 2^53.
  */
@@ -29,6 +31,7 @@ export function createClient(url: string, pool = 1): Sql {
     max: pool,
     fetch_types: false,
     connect_timeout: 10,
+    query_timeout: 20,
     idle_timeout: pool > 1 ? 30 : 0,
     onnotice: false,
     connection: { application_name: 'mi-studio' },
@@ -39,7 +42,7 @@ export function createClient(url: string, pool = 1): Sql {
 }
 
 export function withScope<T>(sql: Sql, defer: Scope['defer'], fn: () => Promise<T>): Promise<T> {
-  return als.run({ sql, tx: null, defer }, fn);
+  return als.run({ sql, tx: null, defer, queue: { tail: Promise.resolve() } }, fn);
 }
 
 function scope(): Scope {
@@ -79,9 +82,19 @@ function toPositional(text: string): string {
 
 const norm = (params: Param[]) => params.map((p) => (p === undefined ? null : typeof p === 'boolean' ? (p ? 1 : 0) : p));
 
-async function query(text: string, params: Param[]) {
+/**
+ * One query at a time per connection. Pipelined queries (several in flight on one socket, as
+ * Promise.all would send them) stall behind the Supabase transaction pooler.
+ */
+function serial<T>(s: Scope, fn: () => Promise<T>): Promise<T> {
+  const next = s.queue.tail.then(fn, fn);
+  s.queue.tail = next.catch(() => {});
+  return next;
+}
+
+function query(text: string, params: Param[]) {
   const s = scope();
-  return (s.tx ?? s.sql).unsafe(toPositional(text), norm(params) as postgres.ParameterOrJSON<never>[]);
+  return serial(s, () => (s.tx ?? s.sql).unsafe(toPositional(text), norm(params) as postgres.ParameterOrJSON<never>[]));
 }
 
 export async function all<T = Row>(text: string, ...params: Param[]): Promise<T[]> {
@@ -97,14 +110,15 @@ export async function run(text: string, ...params: Param[]): Promise<{ count: nu
 /** Several statements, no parameters (migrations). */
 export async function exec(text: string) {
   const s = scope();
-  await (s.tx ?? s.sql).unsafe(text);
+  await serial(s, () => (s.tx ?? s.sql).unsafe(text));
 }
 
 /** Runs fn inside a transaction (re-entrant: nested calls join the open one). */
 export async function tx<T>(fn: () => Promise<T>): Promise<T> {
   const s = scope();
   if (s.tx) return fn();
-  return (await s.sql.begin((t) => als.run({ ...s, tx: t as unknown as Sql }, fn))) as T;
+  // The transaction holds the connection: it waits its turn, and its own queries queue apart.
+  return serial(s, async () => (await s.sql.begin((t) => als.run({ ...s, tx: t as unknown as Sql, queue: { tail: Promise.resolve() } }, fn))) as T);
 }
 
 // Table and column names below always come from code (validated schema keys), never from users.
