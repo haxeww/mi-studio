@@ -64,6 +64,19 @@ try {
   assert.equal(pdf.headers.get('content-type'), 'application/pdf');
   const backup = await api('/backups', { method: 'POST', token });
   assert.equal(backup.status, 201, await backup.text());
+  // Web Push from inside workerd: key generation, payload encryption and VAPID signing.
+  const key = await api('/push/key', { token });
+  assert.equal(key.status, 200, await key.clone().text());
+  const device = (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])) as CryptoKeyPair;
+  const p256dh = Buffer.from(await crypto.subtle.exportKey('raw', device.publicKey)).toString('base64url');
+  const auth = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url');
+  const sub = await api('/push/subscription', { method: 'POST', token, body: JSON.stringify({ endpoint: 'https://push.example.test/w', keys: { p256dh, auth } }) });
+  assert.equal(sub.status, 200, await sub.text());
+  await fake.db.query('UPDATE push_subscriptions SET endpoint = $1', [`${fake.url}/push/worker-device`]);
+  const sent = await (await api('/push/test', { method: 'POST', token })).json();
+  assert.equal(sent.sent, 1, `push not delivered: ${JSON.stringify(sent)}`);
+  const got = fake.pushes.find((p) => p.device === 'worker-device');
+  assert.ok(got && got.headers['content-encoding'] === 'aes128gcm' && String(got.headers.authorization).startsWith('vapid t='));
   // Static assets and SPA fallback come from the platform, with _headers applied.
   const home = await fetch(`${base}/clients/abc`);
   assert.equal(home.status, 200);

@@ -1,5 +1,5 @@
 // Push notifications on this device: chat messages, reminders, assignments.
-import { Bell, BellOff, Send } from 'lucide-react';
+import { Bell, BellOff, Send, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { http } from '../lib/api.ts';
@@ -20,8 +20,10 @@ async function registration() {
   return reg;
 }
 
-export function NotificationSettings() {
-  const [state, setState] = useState<'loading' | 'unsupported' | 'ios-browser' | 'denied' | 'off' | 'on'>('loading');
+type PushState = 'loading' | 'unsupported' | 'ios-browser' | 'denied' | 'off' | 'on';
+
+export function usePushState() {
+  const [state, setState] = useState<PushState>('loading');
   const [busy, setBusy] = useState(false);
 
   const refresh = async () => {
@@ -87,6 +89,11 @@ export function NotificationSettings() {
     }
   };
 
+  return { state, busy, enable, disable, test };
+}
+
+export function NotificationSettings() {
+  const { state, busy, enable, disable, test } = usePushState();
   if (state === 'loading') return null;
   if (state === 'ios-browser')
     return (
@@ -120,6 +127,50 @@ export function NotificationSettings() {
           </Button>
         </>
       )}
+    </div>
+  );
+}
+
+const PROMPT_KEY = 'mi-push-prompt-dismissed';
+
+/** Invitation shown where notifications matter (chat, dashboard) until enabled or dismissed. */
+export function NotificationPrompt() {
+  const { state, busy, enable } = usePushState();
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return localStorage.getItem(PROMPT_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  if (hidden || (state !== 'off' && state !== 'ios-browser')) return null;
+  const dismiss = () => {
+    setHidden(true);
+    try {
+      localStorage.setItem(PROMPT_KEY, '1');
+    } catch {
+      /* ignore */
+    }
+  };
+  return (
+    <div className="push-prompt" role="region" aria-label="Notifications">
+      <Bell aria-hidden />
+      <div className="grow">
+        <div className="medium">Recevoir les messages et rappels en notification</div>
+        <div className="small subtle">
+          {state === 'ios-browser'
+            ? "Sur iPhone : installez l'app sur l'écran d'accueil (Partager → Sur l'écran d'accueil), ouvrez-la depuis son icône, puis activez-les ici."
+            : "Même quand l'application est fermée, sur cet appareil."}
+        </div>
+      </div>
+      {state === 'off' && (
+        <Button size="sm" variant="primary" loading={busy} onClick={enable}>
+          Activer
+        </Button>
+      )}
+      <button type="button" className="icon-btn sm" onClick={dismiss} aria-label="Plus tard">
+        <X aria-hidden />
+      </button>
     </div>
   );
 }

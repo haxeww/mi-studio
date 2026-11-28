@@ -27,6 +27,7 @@ import {
 } from '../components/common.tsx';
 import { useCreate } from '../components/create.tsx';
 import { InstallBanner } from '../components/install.tsx';
+import { NotificationPrompt } from '../components/notifications.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { EmptyState, Skeleton } from '../components/ui/display.tsx';
 import { Menu } from '../components/ui/overlay.tsx';
@@ -79,6 +80,7 @@ export default function Dashboard() {
       <div className="panel-scroll">
         <div className="page">
           <InstallBanner />
+          <NotificationPrompt />
           <div className="dash-hello">
             <div>
               <div className="dash-date">{dateLong(todayISO())}</div>
