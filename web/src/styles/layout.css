@@ -2,6 +2,8 @@
 .app {
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  /* One row, exactly the viewport: a tall sidebar scrolls inside instead of stretching the page. */
+  grid-template-rows: minmax(0, 1fr);
   height: 100vh;
   height: 100dvh;
   background: var(--chrome);

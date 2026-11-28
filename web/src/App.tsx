@@ -22,11 +22,15 @@ const InvoicePrint = lazy(lazyWithReload(() => import('./pages/InvoicePrint.tsx'
 const Finance = lazy(lazyWithReload(() => import('./pages/Finance.tsx')));
 const Notes = lazy(lazyWithReload(() => import('./pages/Notes.tsx')));
 const Sheets = lazy(lazyWithReload(() => import('./pages/Sheets.tsx')));
+const Drawings = lazy(lazyWithReload(() => import('./pages/Drawings.tsx')));
 const Vault = lazy(lazyWithReload(() => import('./pages/Vault.tsx')));
 const Calendar = lazy(lazyWithReload(() => import('./pages/Calendar.tsx')));
 const Documents = lazy(lazyWithReload(() => import('./pages/Documents.tsx')));
 const ActivityPage = lazy(lazyWithReload(() => import('./pages/ActivityPage.tsx')));
 const SettingsPage = lazy(lazyWithReload(() => import('./pages/Settings.tsx')));
+const Chat = lazy(lazyWithReload(() => import('./pages/Chat.tsx')));
+const Reminders = lazy(lazyWithReload(() => import('./pages/Reminders.tsx')));
+const PaymentReminders = lazy(lazyWithReload(() => import('./pages/PaymentReminders.tsx')));
 const NotFound = lazy(lazyWithReload(() => import('./pages/NotFound.tsx')));
 
 function PageFallback() {
@@ -109,11 +113,16 @@ export function App() {
                 <Route path="notes/:id" element={<Notes />} />
                 <Route path="sheets" element={<Sheets />} />
                 <Route path="sheets/:id" element={<Sheets />} />
+                <Route path="drawings" element={<Drawings />} />
+                <Route path="drawings/:id" element={<Drawings />} />
                 <Route path="vault" element={<Vault />} />
                 <Route path="calendar" element={<Calendar />} />
                 <Route path="documents" element={<Documents />} />
                 <Route path="activity" element={<ActivityPage />} />
                 <Route path="settings" element={<SettingsPage />} />
+                <Route path="chat" element={<Chat />} />
+                <Route path="reminders" element={<Reminders />} />
+                <Route path="payment-reminders" element={<PaymentReminders />} />
                 <Route path="*" element={<NotFound />} />
               </Route>
             </Routes>

@@ -304,9 +304,10 @@ insightRoutes.get('/search', async (c) => {
     clients: await all<{ id: string; title: string; subtitle: string | null }>(
       `SELECT c.id, ${clientNameSql('c')} AS title, COALESCE(c.email, c.phone, c.city) AS subtitle FROM clients c
        WHERE c.company ILIKE ? ${E} OR c.first_name ILIKE ? ${E} OR c.last_name ILIKE ? ${E} OR c.email ILIKE ? ${E} OR c.phone ILIKE ? ${E}
+          OR c.extra_emails ILIKE ? ${E} OR c.extra_phones ILIKE ? ${E}
           OR (COALESCE(c.first_name,'') || ' ' || COALESCE(c.last_name,'')) ILIKE ? ${E}
        ORDER BY c.updated_at DESC LIMIT 6`,
-      like, like, like, like, like, like,
+      like, like, like, like, like, like, like, like,
     ),
     projects: await all(
       `SELECT p.id, p.name AS title, ${clientNameSql('c')} AS subtitle FROM projects p JOIN clients c ON c.id = p.client_id

@@ -71,12 +71,22 @@ export const passwordChangeSchema = z.object({
 export const passwordResetSchema = z.object({ password: passwordRule });
 
 // Clients
+const contactLabel = optText(60);
+/** Additional addresses and numbers, each with an optional label ("Comptabilité", "Perso"…). */
+const extraEmails = z
+  .array(z.object({ value: z.string().trim().toLowerCase().max(200).email('Adresse e-mail invalide'), label: contactLabel }))
+  .max(10, '10 adresses maximum');
+const extraPhones = z
+  .array(z.object({ value: z.string().trim().min(1, 'Numéro vide').max(40), label: contactLabel }))
+  .max(10, '10 numéros maximum');
 const clientShape = {
   first_name: optText(80),
   last_name: optText(80),
   company: optText(160),
   email: optEmail,
   phone: optText(40),
+  extra_emails: extraEmails.optional(),
+  extra_phones: extraPhones.optional(),
   address: optText(300),
   postal_code: optText(20),
   city: optText(100),
@@ -238,6 +248,30 @@ export const sheetStructureSchema = z.object({
   count: z.number().int().min(1).max(500).default(1),
 });
 
+// Drawings (Excalidraw scenes)
+export const drawingSchema = z.object({ name: reqText('Le nom', 80) });
+export const drawingPatchSchema = z.object({
+  name: reqText('Le nom', 80).optional(),
+  background: z.string().regex(/^(#[0-9a-fA-F]{3,8}|transparent)$/).optional(),
+  position: z.number().optional(),
+});
+const drawingElementSchema = z.looseObject({
+  id: z.string().min(1).max(64),
+  version: z.number().int().min(1),
+  versionNonce: z.number().int(),
+  isDeleted: z.boolean().optional(),
+});
+const drawingFileSchema = z.object({
+  id: z.string().min(1).max(128),
+  mimeType: z.string().max(100).regex(/^image\//),
+  dataURL: z.string().startsWith('data:image/').max(6_000_000),
+  created: z.number().int(),
+});
+export const drawingSyncSchema = z.object({
+  elements: z.array(drawingElementSchema).max(10000).default([]),
+  files: z.array(drawingFileSchema).max(20).default([]),
+});
+
 // Calendar
 const eventShape = {
   title: reqText('Le titre', 200),
@@ -250,9 +284,23 @@ const eventShape = {
   description: optText(5000),
   location: optText(300),
   done: z.boolean(),
+  assignee_id: optId,
 };
 export const eventSchema = z.object({ ...eventShape, type: eventShape.type.default('meeting'), done: eventShape.done.default(false) });
 export const eventPatchSchema = z.object(eventShape).partial();
+
+// Chat
+export const chatMessageSchema = z.object({ body: z.string().trim().min(1, 'Message vide').max(4000, '4000 caractères maximum') });
+export const chatReadSchema = z.object({ at: z.string().datetime().optional() });
+
+// Payment reminders
+export const invoiceReminderSchema = z.object({ level: z.number().int().min(1).max(3), note: optText(2000) });
+
+// Push notifications
+export const pushSubscriptionSchema = z.object({
+  endpoint: z.string().url().startsWith('https://').max(1000),
+  keys: z.object({ p256dh: z.string().min(20).max(200), auth: z.string().min(10).max(100) }),
+});
 
 // Documents
 export const documentPatchSchema = z.object({

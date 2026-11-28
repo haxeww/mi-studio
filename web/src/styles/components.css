@@ -1330,3 +1330,28 @@ button.list-item {
 [data-sonner-toast] [data-description] {
   color: var(--fg-2) !important;
 }
+
+/* Client form: additional e-mails / phone numbers */
+.extra-contacts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.extra-contact {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.extra-contact > .input:first-child {
+  flex: 1 1 60%;
+  min-width: 0;
+}
+.extra-contact-label.input {
+  flex: 1 1 40%;
+  min-width: 0;
+}
+.extra-contact-add {
+  align-self: flex-start;
+  margin-top: -2px;
+}

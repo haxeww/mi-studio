@@ -28,6 +28,7 @@ import {
 import type { Category, Settings, User } from '../../../shared/types.ts';
 import { PageHeader } from '../components/common.tsx';
 import { InstallSettings } from '../components/install.tsx';
+import { NotificationSettings } from '../components/notifications.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { Avatar, Callout, Pill, Tabs } from '../components/ui/display.tsx';
 import { ColorPicker, Field, Input, MoneyInput, Select, Switch, Textarea } from '../components/ui/form.tsx';
@@ -646,6 +647,9 @@ function AppearanceTab() {
             </button>
           ))}
         </div>
+      </Section>
+      <Section title="Notifications" description="Messages de la discussion, vos rappels et ceux qu'on vous assigne, même quand l'application est fermée. À activer sur chaque appareil.">
+        <NotificationSettings />
       </Section>
       <Section title="Application" description="Installez MI Studio sur l'écran d'accueil de votre téléphone ou sur votre ordinateur : il s'ouvre en plein écran, comme une application.">
         <InstallSettings />

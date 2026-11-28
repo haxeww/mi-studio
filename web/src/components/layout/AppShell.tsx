@@ -7,6 +7,7 @@ import { connectRealtime, reportLocation, useRealtimeStatus } from '../../lib/re
 import { ShellContext } from '../common.tsx';
 import { CreateProvider } from '../create.tsx';
 import { CommandPalette } from './CommandPalette.tsx';
+import { Notifier } from './Notifier.tsx';
 import { Sidebar } from './Sidebar.tsx';
 import { TabBar } from './TabBar.tsx';
 
@@ -22,11 +23,15 @@ const SECTION_LABEL: [RegExp, string][] = [
   [/^\/finance/, 'Finances'],
   [/^\/notes/, 'Notes'],
   [/^\/sheets/, 'Tableur'],
+  [/^\/drawings/, 'Dessins'],
   [/^\/documents/, 'Documents'],
   [/^\/vault/, 'Coffre-fort'],
   [/^\/calendar/, 'Calendrier'],
   [/^\/activity/, 'Journal'],
   [/^\/settings/, 'Paramètres'],
+  [/^\/chat/, 'Discussion'],
+  [/^\/reminders/, 'Rappels'],
+  [/^\/payment-reminders/, 'Relances'],
 ];
 
 /** Shown on phones (the sidebar, which carries the sync status on desktop, is hidden there). */
@@ -103,6 +108,7 @@ export function AppShell() {
           <TabBar onMore={() => setNavOpen((o) => !o)} moreOpen={navOpen} />
         </div>
         <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+        <Notifier />
       </CreateProvider>
     </ShellContext.Provider>
   );

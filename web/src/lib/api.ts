@@ -25,7 +25,10 @@ export function onUnauthorized(fn: Listener) {
   };
 }
 
-export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+export async function api<T = unknown>(
+  path: string,
+  init: { method?: string; body?: unknown; signal?: AbortSignal; keepalive?: boolean } = {},
+): Promise<T> {
   const headers: Record<string, string> = { 'x-mi-request': '1', 'x-mi-client': CLIENT_ID };
   const token = await accessToken();
   if (token) headers.authorization = `Bearer ${token}`;
@@ -37,7 +40,7 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
   }
   let res: Response;
   try {
-    res = await fetch(`/api${path}`, { method: init.method ?? 'GET', headers, body, credentials: 'same-origin', signal: init.signal });
+    res = await fetch(`/api${path}`, { method: init.method ?? 'GET', headers, body, credentials: 'same-origin', signal: init.signal, keepalive: init.keepalive });
   } catch (err) {
     if ((err as Error).name === 'AbortError') throw err;
     throw new ApiError('Connexion au serveur impossible. Vérifiez votre réseau.', 0);
@@ -64,7 +67,7 @@ export const http = {
   post: <T>(path: string, body?: unknown) => api<T>(path, { method: 'POST', body: body ?? {} }),
   patch: <T>(path: string, body: unknown) => api<T>(path, { method: 'PATCH', body }),
   put: <T>(path: string, body: unknown) => api<T>(path, { method: 'PUT', body }),
-  del: <T>(path: string) => api<T>(path, { method: 'DELETE' }),
+  del: <T>(path: string, body?: unknown) => api<T>(path, { method: 'DELETE', body }),
 };
 
 /** Upload with progress (fetch has no upload progress events). */

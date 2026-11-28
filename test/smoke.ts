@@ -139,6 +139,20 @@ await check('client validation', async () => {
   const r = await call('PATCH', `/clients/${ids.client}`, { token: owner, body: { company: null } });
   expect(r, 422);
 });
+await check('clients keep several e-mails and phone numbers', async () => {
+  const r = await call('PATCH', `/clients/${ids.client}`, {
+    token: owner,
+    body: { extra_emails: [{ value: 'Compta@Acme.test', label: 'Comptabilité' }], extra_phones: [{ value: '04 91 00 00 00' }] },
+  });
+  expect(r, 200);
+  assert.deepEqual(r.json.extra_emails, [{ value: 'compta@acme.test', label: 'Comptabilité' }]);
+  assert.equal(r.json.extra_phones[0].value, '04 91 00 00 00');
+  assert.equal((await call('GET', '/search?q=compta@acme', { token: owner })).json.clients.length, 1);
+  expect(await call('PATCH', `/clients/${ids.client}`, { token: owner, body: { extra_emails: [{ value: 'pas-un-mail' }] } }), 422);
+  const fresh = await call('POST', '/clients', { token: owner, body: { first_name: 'Sans', last_name: 'Contacts' } });
+  assert.deepEqual(fresh.json.extra_emails, []);
+  expect(await call('DELETE', `/clients/${fresh.json.id}`, { token: owner }), 200);
+});
 await check('project with web details', async () => {
   const r = await call('POST', '/projects', {
     token: owner,
@@ -287,6 +301,41 @@ await check('events and calendar feed', async () => {
   for (const k of ['event', 'project_due', 'invoice_due', 'domain_expiry']) assert.ok(kinds.has(k), `missing ${k}`);
 });
 
+await check('drawings: elements merge by version, tombstones stick', async () => {
+  const d = await call('POST', '/drawings', { token: owner, body: { name: 'Logo Acme' } });
+  expect(d, 201);
+  ids.drawing = d.json.id;
+  const el = (id: string, version: number, extra: Record<string, unknown> = {}) => ({ id, version, versionNonce: 100 + version, type: 'rectangle', index: id === 'a' ? 'a0' : 'a1', x: version, y: 0, ...extra });
+  const png = { id: 'f1', mimeType: 'image/png', dataURL: 'data:image/png;base64,iVBORw0KGgo=', created: Date.now() };
+  let r = await call('POST', `/drawings/${ids.drawing}/elements`, { token: owner, body: { elements: [el('a', 2), el('b', 1)], files: [png] } });
+  assert.equal(r.json.applied, 2);
+  // A stale copy is ignored, a newer one wins, a duplicate in one batch keeps the newest.
+  r = await call('POST', `/drawings/${ids.drawing}/elements`, { token: owner, body: { elements: [el('a', 1), el('b', 3), el('b', 2)] } });
+  assert.equal(r.json.applied, 1);
+  r = await call('POST', `/drawings/${ids.drawing}/elements`, { token: owner, body: { elements: [el('a', 5, { isDeleted: true })] } });
+  r = await call('POST', `/drawings/${ids.drawing}/elements`, { token: owner, body: { elements: [el('a', 4)] } });
+  assert.equal(r.json.applied, 0);
+  const full = (await call('GET', `/drawings/${ids.drawing}`, { token: owner })).json;
+  assert.equal(full.elements.length, 1);
+  assert.equal(full.elements[0].id, 'b');
+  assert.equal(full.elements[0].x, 3);
+  assert.equal(full.files.f1.mimeType, 'image/png');
+  assert.equal(full.element_count, 1);
+  const last = fake.broadcasts.filter((b) => b.event === 'change').at(-1)!.payload as { data: { drawingId: string } };
+  assert.equal(last.data.drawingId, ids.drawing);
+  expect(await call('POST', `/drawings/${ids.drawing}/elements`, { token: owner, body: { files: [{ ...png, mimeType: 'text/html', dataURL: 'data:text/html,x' }] } }), 422);
+});
+await check('drawings: rename, duplicate, delete', async () => {
+  const r = await call('PATCH', `/drawings/${ids.drawing}`, { token: owner, body: { name: 'Logo Acme v2', background: '#f8f9fa' } });
+  assert.equal(r.json.name, 'Logo Acme v2');
+  const dup = await call('POST', `/drawings/${ids.drawing}/duplicate`, { token: owner });
+  expect(dup, 201);
+  assert.equal(dup.json.elements.length, 1);
+  assert.ok(dup.json.files.f1);
+  assert.equal((await call('GET', '/drawings', { token: owner })).json.length, 2);
+  expect(await call('DELETE', `/drawings/${dup.json.id}`, { token: owner }), 200);
+});
+
 console.log('Insights');
 await check('dashboard figures', async () => {
   const r = await call('GET', '/dashboard', { token: owner });
@@ -393,6 +442,171 @@ await check('password change signs out other devices', async () => {
   expect(await call('GET', '/clients', { token: owner }), 200);
 });
 
+console.log('Push, chat, reminders, dunning');
+const te = new TextEncoder();
+const b64u = (u8: Uint8Array) => Buffer.from(u8).toString('base64url');
+const fromB64u = (s: string) => Uint8Array.from(Buffer.from(s, 'base64url'));
+async function hkdf(salt: Uint8Array<ArrayBuffer>, ikm: Uint8Array<ArrayBuffer>, info: Uint8Array<ArrayBuffer>, bytes: number) {
+  const key = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, key, bytes * 8));
+}
+/** A simulated browser push subscription: the keys a real device would hold. */
+async function device(name: string) {
+  const pair = (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])) as CryptoKeyPair;
+  const publicRaw = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
+  const auth = crypto.getRandomValues(new Uint8Array(16));
+  return { name, pair, publicRaw, auth, p256dh: b64u(publicRaw), authB64: b64u(auth) };
+}
+type Device = Awaited<ReturnType<typeof device>>;
+/** RFC 8291 in reverse: what the browser does with the push body. */
+async function decrypt(d: Device, body: Buffer) {
+  const u8 = new Uint8Array(body);
+  const salt = u8.slice(0, 16);
+  const idlen = u8[20];
+  const asPublic = u8.slice(21, 21 + idlen);
+  const asKey = await crypto.subtle.importKey('raw', asPublic, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const ecdh = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: asKey }, d.pair.privateKey, 256));
+  const info = new Uint8Array([...te.encode('WebPush: info\0'), ...d.publicRaw, ...asPublic]);
+  const ikm = await hkdf(d.auth, ecdh, info, 32);
+  const cek = await hkdf(salt, ikm, te.encode('Content-Encoding: aes128gcm\0'), 16);
+  const nonce = await hkdf(salt, ikm, te.encode('Content-Encoding: nonce\0'), 12);
+  const key = await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['decrypt']);
+  const plain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: nonce }, key, u8.slice(21 + idlen)));
+  assert.equal(plain[plain.length - 1], 2, 'last-record delimiter');
+  return JSON.parse(new TextDecoder().decode(plain.slice(0, -1)));
+}
+async function verifyVapid(header: string | undefined, endpoint: string) {
+  const m = /^vapid t=([^.]+)\.([^.]+)\.([^,]+), k=(.+)$/.exec(header ?? '');
+  assert.ok(m, `vapid header: ${header}`);
+  const key = await crypto.subtle.importKey('raw', fromB64u(m[4]), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, fromB64u(m[3]), te.encode(`${m[1]}.${m[2]}`));
+  assert.ok(ok, 'VAPID signature');
+  const claims = JSON.parse(Buffer.from(m[2], 'base64url').toString());
+  assert.equal(claims.aud, new URL(endpoint).origin);
+  assert.ok(claims.exp > Date.now() / 1000);
+}
+/** Subscribes through the API (which only takes https endpoints), then points the row at the fake push service. */
+async function subscribeDevice(token: string, d: Device) {
+  const https = `https://push.example.test/${d.name}`;
+  const r = await call('POST', '/push/subscription', { token, body: { endpoint: https, keys: { p256dh: d.p256dh, auth: d.authB64 } } });
+  expect(r, 200);
+  await fake.db.query('UPDATE push_subscriptions SET endpoint = $1 WHERE endpoint = $2', [`${fake.url}/push/${d.name}`, https]);
+}
+const pushesTo = (name: string, from: number) => fake.pushes.slice(from).filter((p) => p.device === name);
+const devices: Record<string, Device> = {};
+
+await check('push: key, subscribe, test notification decrypts', async () => {
+  member = (await fake.signIn(MEMBER.email, 'another-password-2'))!;
+  expect(await call('POST', '/auth/signed-in', { token: member }), 200);
+  const k = await call('GET', '/push/key', { token: owner });
+  expect(k, 200);
+  assert.equal(fromB64u(k.json.publicKey).length, 65);
+  assert.equal((await call('GET', '/push/key', { token: member })).json.publicKey, k.json.publicKey);
+  expect(await call('POST', '/push/subscription', { token: owner, body: { endpoint: 'http://insecure.test/x', keys: { p256dh: 'x'.repeat(40), auth: 'y'.repeat(16) } } }), 422);
+  devices.owner = await device('owner-phone');
+  devices.member = await device('member-phone');
+  await subscribeDevice(owner, devices.owner);
+  await subscribeDevice(member, devices.member);
+  const from = fake.pushes.length;
+  const t = await call('POST', '/push/test', { token: owner });
+  expect(t, 200);
+  assert.equal(t.json.sent, 1);
+  const got = pushesTo('owner-phone', from);
+  assert.equal(got.length, 1);
+  assert.equal(pushesTo('member-phone', from).length, 0);
+  assert.equal(got[0].headers['content-encoding'], 'aes128gcm');
+  await verifyVapid(got[0].headers.authorization as string, `${fake.url}/push/owner-phone`);
+  const msg = await decrypt(devices.owner, got[0].body);
+  assert.equal(msg.title, 'MI Studio');
+  assert.ok(msg.url.startsWith('/settings'));
+});
+await check('chat: send, unread, read, edit and delete own only, push to the other', async () => {
+  const from = fake.pushes.length;
+  const m1 = await call('POST', '/chat', { token: owner, body: { body: 'Salut, tu as vu le devis Acme ?' } });
+  expect(m1, 201);
+  expect(await call('POST', '/chat', { token: owner, body: { body: '   ' } }), 422);
+  const got = pushesTo('member-phone', from);
+  assert.equal(got.length, 1);
+  assert.equal(pushesTo('owner-phone', from).length, 0);
+  const msg = await decrypt(devices.member, got[0].body);
+  assert.equal(msg.title, OWNER.name);
+  assert.equal(msg.url, '/chat');
+  assert.equal((await call('GET', '/chat/unread', { token: member })).json.count, 1);
+  assert.equal((await call('GET', '/chat/unread', { token: owner })).json.count, 0);
+  const list = await call('GET', '/chat', { token: member });
+  assert.equal(list.json.messages.at(-1).id, m1.json.id);
+  assert.equal(list.json.has_more, false);
+  expect(await call('POST', '/chat/read', { token: member, body: {} }), 200);
+  assert.equal((await call('GET', '/chat/unread', { token: member })).json.count, 0);
+  assert.ok((await call('GET', '/chat', { token: owner })).json.reads[ids.member]);
+  expect(await call('PATCH', `/chat/${m1.json.id}`, { token: member, body: { body: 'piraté' } }), 403);
+  expect(await call('DELETE', `/chat/${m1.json.id}`, { token: member }), 403);
+  const e = await call('PATCH', `/chat/${m1.json.id}`, { token: owner, body: { body: 'Tu as vu le devis Acme ?' } });
+  expect(e, 200);
+  assert.ok(e.json.edited_at);
+  const reply = await call('POST', '/chat', { token: member, body: { body: 'Oui, je le relis ce soir' } });
+  expect(await call('DELETE', `/chat/${reply.json.id}`, { token: member }), 200);
+  assert.equal((await call('GET', '/chat', { token: owner })).json.messages.length, 1);
+  assert.ok(fake.broadcasts.some((b) => (b.payload as { entity: string }).entity === 'message'));
+});
+await check('reminders: due once, stale skipped, rescheduling re-arms', async () => {
+  const { processDueReminders } = await import('../server/lib/reminders.ts');
+  const run = (at: Date) => withScope(sql, () => {}, () => processDueReminders(at));
+  const from = fake.pushes.length;
+  const r = await call('POST', '/events', { token: owner, body: { title: 'Appeler Acme', type: 'reminder', date: '2030-01-10', start_time: '10:00', assignee_id: ids.member, client_id: ids.client } });
+  expect(r, 201);
+  // Assigning someone else's reminder tells them right away.
+  const assigned = pushesTo('member-phone', from);
+  assert.equal(assigned.length, 1);
+  assert.ok((await decrypt(devices.member, assigned[0].body)).title.includes('rappel'));
+  const old = await call('POST', '/events', { token: owner, body: { title: 'Vieux rappel', type: 'reminder', date: '2030-01-08', start_time: '10:00' } });
+  const list = await call('GET', '/events/reminders', { token: owner });
+  assert.ok(list.json.some((e: { id: string }) => e.id === r.json.id));
+  const at = new Date('2030-01-10T10:30:00+01:00');
+  const before = fake.pushes.length;
+  assert.equal(await run(new Date('2030-01-10T09:30:00+01:00')), 0, 'not yet due');
+  assert.equal(await run(at), 1);
+  assert.equal(await run(at), 0, 'only once');
+  const due = pushesTo('member-phone', before);
+  assert.equal(due.length, 1);
+  const msg = await decrypt(devices.member, due[0].body);
+  assert.equal(msg.title, 'Rappel · Appeler Acme');
+  assert.equal(msg.url, `/reminders?open=${r.json.id}`);
+  assert.equal(pushesTo('owner-phone', before).length, 0, 'stale reminder not pushed');
+  const [stale] = (await fake.db.query<{ notified_at: string | null }>('SELECT notified_at FROM events WHERE id = $1', [old.json.id])).rows;
+  assert.ok(stale.notified_at, 'stale reminder marked');
+  expect(await call('PATCH', `/events/${r.json.id}`, { token: owner, body: { start_time: '11:00' } }), 200);
+  const [rearmed] = (await fake.db.query<{ notified_at: string | null }>('SELECT notified_at FROM events WHERE id = $1', [r.json.id])).rows;
+  assert.equal(rearmed.notified_at, null);
+  assert.equal(await run(new Date('2030-01-10T11:05:00+01:00')), 1);
+  assert.ok(fake.broadcasts.some((b) => (b.payload as { entity: string; action: string }).entity === 'reminder'));
+});
+await check('push: expired subscriptions are dropped', async () => {
+  fake.expiredDevices.add('owner-phone');
+  const t = await call('POST', '/push/test', { token: owner });
+  assert.equal(t.json.sent, 0);
+  const rows = (await fake.db.query('SELECT 1 FROM push_subscriptions WHERE endpoint = $1', [`${fake.url}/push/owner-phone`])).rows;
+  assert.equal(rows.length, 0);
+});
+await check('dunning: overdue list and recorded reminders', async () => {
+  await fake.db.query("UPDATE invoices SET due_date = '2020-01-01' WHERE id = $1", [ids.invoice]);
+  const o = await call('GET', '/invoices/overdue', { token: member });
+  expect(o, 200);
+  const row = o.json.find((x: { invoice: { id: string } }) => x.invoice.id === ids.invoice);
+  assert.ok(row, 'overdue invoice listed');
+  assert.ok(row.days_late > 365);
+  assert.equal(row.reminders.length, 0);
+  expect(await call('POST', `/invoices/${ids.invoice}/reminders`, { token: owner, body: { level: 4 } }), 422);
+  const r = await call('POST', `/invoices/${ids.invoice}/reminders`, { token: owner, body: { level: 1, note: 'Envoyé par e-mail' } });
+  expect(r, 201);
+  assert.equal(r.json.length, 1);
+  assert.equal((await call('GET', '/invoices/overdue', { token: owner })).json.find((x: { invoice: { id: string } }) => x.invoice.id === ids.invoice).reminders[0].level, 1);
+  const d = await call('GET', `/invoices/${ids.invoice}`, { token: owner });
+  assert.equal(d.json.reminders.length, 1);
+  assert.ok(d.json.activity.some((a: { action: string }) => a.action === 'reminded'));
+  await fake.db.query('UPDATE invoices SET due_date = $1 WHERE id = $2', [today, ids.invoice]);
+});
+
 console.log('Backups and cleanup');
 await check('backups: export, list, download, rotation', async () => {
   const b = await call('POST', '/backups', { token: owner });
@@ -416,7 +630,12 @@ await check('clients with issued invoices are kept', async () => {
 await check('every mutation was broadcast', async () => {
   const changes = fake.broadcasts.filter((b) => b.event === 'change');
   assert.ok(changes.length > 40, `only ${changes.length}`);
-  assert.ok(changes.filter((b) => (b.payload as { action: string }).action !== 'setup').every((b) => (b.payload as { origin: string }).origin === 'smoke'));
+  // Setup happens before any client id exists; due reminders come from the cron, not a browser.
+  const fromBrowser = changes.filter((b) => {
+    const p = b.payload as { action: string; entity: string };
+    return p.action !== 'setup' && !(p.entity === 'reminder' && p.action === 'due');
+  });
+  assert.ok(fromBrowser.every((b) => (b.payload as { origin: string }).origin === 'smoke'));
 });
 
 await sql.end({ timeout: 5 });

@@ -464,7 +464,7 @@ function EntryDetail({ entry, secret, onClose, onEdit }: { entry: VaultEntry; se
           <dt>Projet</dt>
           <dd>{entry.project_id ? <Link to={`/projects/${entry.project_id}`} className="link">{entry.project_name}</Link> : <span className="faint">—</span>}</dd>
           <dt>Description</dt>
-          <dd className={entry.description ? '' : 'empty'}>{entry.description ?? '—'}</dd>
+          <dd className={entry.description ? 'pre' : 'empty'}>{entry.description ?? '—'}</dd>
           <dt>Notes</dt>
           <dd className={secret?.notes ? 'pre' : 'empty'}>{secret?.notes || '—'}</dd>
           <dt>Modifié</dt>
@@ -596,7 +596,7 @@ function EntryDialog({
               </Field>
             </div>
             <Field label="Description" optional htmlFor="ve-desc" hint="Non chiffrée : sert à la recherche. N'y mettez pas d'information sensible.">
-              <Input id="ve-desc" value={v.description} onChange={(x) => set('description', x)} placeholder="Back-office WordPress du site" />
+              <Textarea id="ve-desc" value={v.description} onChange={(x) => set('description', x)} rows={1} autoGrow placeholder="Back-office WordPress du site" />
             </Field>
             <Field label="Notes chiffrées" optional htmlFor="ve-notes" hint="Codes de secours, questions de sécurité, PIN…">
               <Textarea id="ve-notes" value={v.notes} onChange={(x) => set('notes', x)} rows={3} />

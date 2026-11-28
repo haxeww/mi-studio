@@ -31,7 +31,7 @@ export default function Clients() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const filtered = (data ?? []).filter(
-    (c) => (!status || c.status === status) && matches(q, c.company, c.first_name, c.last_name, c.email, c.phone, c.city, c.siret),
+    (c) => (!status || c.status === status) && matches(q, c.company, c.first_name, c.last_name, c.email, c.phone, c.city, c.siret, ...c.extra_emails.map((x) => x.value), ...c.extra_phones.map((x) => x.value)),
   );
   const { sorted, sort, toggle } = useSort(
     filtered,
@@ -49,13 +49,15 @@ export default function Clients() {
   const exportCsv = () =>
     downloadCSV(
       `clients-mi-design-${new Date().toISOString().slice(0, 10)}.csv`,
-      ['Entreprise', 'Prénom', 'Nom', 'E-mail', 'Téléphone', 'Adresse', 'Code postal', 'Ville', 'SIRET', 'Statut', 'Premier contact', 'CA HT (€)'],
+      ['Entreprise', 'Prénom', 'Nom', 'E-mail', 'Téléphone', 'Autres e-mails', 'Autres téléphones', 'Adresse', 'Code postal', 'Ville', 'SIRET', 'Statut', 'Premier contact', 'CA HT (€)'],
       sorted.map((c) => [
         c.company,
         c.first_name,
         c.last_name,
         c.email,
         c.phone,
+        c.extra_emails.map((x) => (x.label ? `${x.value} (${x.label})` : x.value)).join(', '),
+        c.extra_phones.map((x) => (x.label ? `${x.value} (${x.label})` : x.value)).join(', '),
         c.address,
         c.postal_code,
         c.city,

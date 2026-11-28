@@ -26,6 +26,14 @@ import { clientDisplayName, newId, nowISO } from '../lib/util.ts';
 
 export const clientRoutes = router();
 
+type ContactList = { value: string; label?: string | null }[] | undefined;
+/** Contact lists are stored as JSON text. */
+function columns<T extends { extra_emails?: ContactList; extra_phones?: ContactList }>(data: T, creating = false) {
+  const json = (list: ContactList) =>
+    list === undefined ? (creating ? '[]' : undefined) : JSON.stringify(list.map(({ value, label }) => ({ value, label: label ?? null })));
+  return { ...data, extra_emails: json(data.extra_emails), extra_phones: json(data.extra_phones) };
+}
+
 clientRoutes.get('/', async (c) => {
   const rows = await all(`${CLIENT_SELECT} ORDER BY c.created_at DESC`);
   return c.json(rows.map(mapClient));
@@ -38,7 +46,7 @@ clientRoutes.post('/', async (c) => {
   const user = c.get('user');
   await insert('clients', {
     id,
-    ...data,
+    ...columns(data, true),
     first_contact_date: data.first_contact_date ?? now.slice(0, 10),
     created_by: user.id,
     updated_by: user.id,
@@ -95,7 +103,7 @@ clientRoutes.patch('/:id', async (c) => {
   if (!merged.company && !merged.first_name && !merged.last_name) {
     throw new HttpError(422, 'Indiquez au moins un nom ou une entreprise', { last_name: 'Indiquez au moins un nom ou une entreprise' });
   }
-  await update('clients', id, { ...data, updated_by: c.get('user').id, updated_at: nowISO() });
+  await update('clients', id, { ...columns(data), updated_by: c.get('user').id, updated_at: nowISO() });
   const client = mapClient((await get(`${CLIENT_SELECT} WHERE c.id = ?`, id))!);
   const changed = Object.keys(data).filter((k) => (before as Record<string, unknown>)[k] !== (data as Record<string, unknown>)[k]);
   await record(c, {

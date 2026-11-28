@@ -54,6 +54,10 @@ export async function startFakeSupabase() {
   const accounts = new Map<string, AuthAccount>();
   const objects = new Map<string, { body: Buffer; type: string; at: string }>();
   const broadcasts: { event: string; payload: unknown }[] = [];
+  /** Requests received by the fake push service (endpoints under /push/). */
+  const pushes: { device: string; headers: http.IncomingHttpHeaders; body: Buffer }[] = [];
+  /** Devices whose subscription the fake push service considers expired. */
+  const expiredDevices = new Set<string>();
   let url = '';
 
   async function sign(account: AuthAccount, sessionId: string, key: CryptoKey = privateKey) {
@@ -76,6 +80,16 @@ export async function startFakeSupabase() {
     return sign(account, sessionId);
   }
 
+  const userJson = (a: AuthAccount) => ({
+    id: a.id,
+    aud: 'authenticated',
+    role: 'authenticated',
+    email: a.email,
+    app_metadata: { provider: 'email' },
+    user_metadata: {},
+    created_at: new Date().toISOString(),
+  });
+
   const readBody = (req: http.IncomingMessage) =>
     new Promise<Buffer>((resolve) => {
       const chunks: Buffer[] = [];
@@ -84,6 +98,11 @@ export async function startFakeSupabase() {
     });
 
   const server = http.createServer(async (req, res) => {
+    // Browsers (dev stack) call Auth directly from another origin.
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Headers', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    if (req.method === 'OPTIONS') return void res.writeHead(204).end();
     const u = new URL(req.url ?? '/', 'http://x');
     const raw = await readBody(req);
     const json = () => JSON.parse(raw.toString() || 'null');
@@ -98,9 +117,30 @@ export async function startFakeSupabase() {
       if (p === '/auth/v1/token' && u.searchParams.get('grant_type') === 'password') {
         const { email, password } = json();
         const token = await signIn(email, password);
-        return token ? send(200, { access_token: token }) : send(400, { error: 'invalid_grant', error_description: 'Invalid login credentials' });
+        if (!token) return send(400, { error: 'invalid_grant', error_description: 'Invalid login credentials' });
+        // Shaped like a real session, so supabase-js in a browser can sign in against this fake.
+        const account = [...accounts.values()].find((a) => a.email === String(email).toLowerCase())!;
+        return send(200, {
+          access_token: token,
+          token_type: 'bearer',
+          expires_in: 3600,
+          expires_at: Math.floor(Date.now() / 1000) + 3600,
+          refresh_token: randomUUID(),
+          user: userJson(account),
+        });
+      }
+      if (p === '/auth/v1/user') {
+        const id = JSON.parse(Buffer.from(String(req.headers.authorization ?? '').split('.')[1] ?? '', 'base64url').toString() || '{}').sub;
+        const account = accounts.get(id);
+        return account ? send(200, userJson(account)) : send(401, { msg: 'invalid token' });
       }
       if (p === '/auth/v1/logout') return send(204);
+      const push = /^\/push\/([\w-]+)$/.exec(p);
+      if (push && req.method === 'POST') {
+        if (expiredDevices.has(push[1])) return send(410, {});
+        pushes.push({ device: push[1], headers: req.headers, body: raw });
+        return send(201);
+      }
       if (p.startsWith('/auth/v1/admin/') && !secret) return send(401, { msg: 'bad key' });
       if (p === '/auth/v1/admin/users' && req.method === 'POST') {
         const { email, password } = json();
@@ -171,6 +211,8 @@ export async function startFakeSupabase() {
     accounts,
     objects,
     broadcasts,
+    pushes,
+    expiredDevices,
     signIn,
     /** A token signed by a key the JWKS does not publish. */
     async forgedToken(email: string) {

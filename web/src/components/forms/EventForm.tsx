@@ -5,7 +5,8 @@ import { todayISO } from '../../../../shared/invoice.ts';
 import { eventSchema } from '../../../../shared/schemas.ts';
 import type { CalEvent } from '../../../../shared/types.ts';
 import { http } from '../../lib/api.ts';
-import { useAction, useProjects } from '../../lib/queries.ts';
+import { useAuth } from '../../lib/auth.tsx';
+import { useAction, useProjects, useUsers } from '../../lib/queries.ts';
 import { useForm } from '../../lib/use-form.ts';
 import { ClientPicker, ProjectPicker } from '../common.tsx';
 import { Button } from '../ui/button.tsx';
@@ -24,6 +25,7 @@ type Values = {
   description: string;
   location: string;
   done: boolean;
+  assignee_id: string | null;
 };
 
 export function EventFormDialog({
@@ -41,6 +43,8 @@ export function EventFormDialog({
   const src = event ?? defaults;
   const confirm = useConfirm();
   const { data: projects } = useProjects();
+  const { data: users } = useUsers();
+  const { user } = useAuth();
   const f = useForm<Values>({
     title: src?.title ?? '',
     type: src?.type ?? 'meeting',
@@ -52,6 +56,7 @@ export function EventFormDialog({
     description: src?.description ?? '',
     location: src?.location ?? '',
     done: src?.done ?? false,
+    assignee_id: src?.assignee_id ?? null,
   });
   const save = useAction(
     (data: unknown) => (editing ? http.patch<CalEvent>(`/events/${event!.id}`, data) : http.post<CalEvent>('/events', data)),
@@ -92,6 +97,22 @@ export function EventFormDialog({
                 <Input id="e-end" type="time" value={v.end_time} onChange={(x) => f.set('end_time', x)} />
               </Field>
             </div>
+            {v.type === 'reminder' && (
+              <Field label="Pour" htmlFor="e-for" hint={v.start_time ? undefined : 'Sans heure, la notification part à 9 h.'}>
+                <Segmented
+                  value={v.assignee_id ?? 'all'}
+                  onChange={(x) => f.set('assignee_id', x === 'all' ? null : x)}
+                  label="Destinataire du rappel"
+                  items={[
+                    ...(users ?? [])
+                      .filter((u) => u.active)
+                      .sort((a, b) => (a.id === user.id ? -1 : b.id === user.id ? 1 : 0))
+                      .map((u) => ({ value: u.id, label: u.id === user.id ? 'Moi' : u.name.split(' ')[0] })),
+                    { value: 'all', label: 'Tout le monde' },
+                  ]}
+                />
+              </Field>
+            )}
             <div className="form-grid">
               <Field label="Client" optional htmlFor="e-client">
                 <ClientPicker

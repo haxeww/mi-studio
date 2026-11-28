@@ -12,7 +12,7 @@ import { currentUserId, supabase } from './supabase.ts';
 type Handler<T> = (data: T) => void;
 const handlers = new Map<string, Set<Handler<unknown>>>();
 
-export function onRealtime<T = unknown>(event: 'change' | 'cursor' | 'presence' | 'reconnect', fn: Handler<T>) {
+export function onRealtime<T = unknown>(event: 'change' | 'cursor' | 'pointer' | 'typing' | 'presence' | 'reconnect', fn: Handler<T>) {
   let set = handlers.get(event);
   if (!set) handlers.set(event, (set = new Set()));
   set.add(fn as Handler<unknown>);
@@ -48,7 +48,7 @@ export function useRealtimeStatus() {
 
 /** Everything except live-edited documents (handled by their own pages). */
 export function invalidateAll(qc: QueryClient) {
-  return qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'note' && q.queryKey[0] !== 'sheet' });
+  return qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'note' && q.queryKey[0] !== 'sheet' && q.queryKey[0] !== 'drawing' });
 }
 
 let channel: RealtimeChannel | null = null;
@@ -71,6 +71,20 @@ export function sendCursor(cursor: { sheetId: string; r: number; c: number }) {
   const userId = currentUserId();
   if (!channel || !joined || !userId) return;
   channel.send({ type: 'broadcast', event: 'cursor', payload: { ...cursor, user_id: userId, origin: CLIENT_ID } }).catch(() => {});
+}
+
+/** Whiteboard pointer, in scene coordinates. */
+export function sendPointer(pointer: { drawingId: string; x: number; y: number; button: 'up' | 'down' }) {
+  const userId = currentUserId();
+  if (!channel || !joined || !userId) return;
+  channel.send({ type: 'broadcast', event: 'pointer', payload: { ...pointer, user_id: userId, origin: CLIENT_ID } }).catch(() => {});
+}
+
+/** Chat "is typing" signal, sent at most every few seconds while typing. */
+export function sendTyping() {
+  const userId = currentUserId();
+  if (!channel || !joined || !userId) return;
+  channel.send({ type: 'broadcast', event: 'typing', payload: { user_id: userId, origin: CLIENT_ID } }).catch(() => {});
 }
 
 function readPresence(ch: RealtimeChannel) {
@@ -111,6 +125,8 @@ export function connectRealtime(qc: QueryClient, onLogout: () => void): () => vo
       }
     });
     ch.on('broadcast', { event: 'cursor' }, ({ payload }) => emit('cursor', payload));
+    ch.on('broadcast', { event: 'pointer' }, ({ payload }) => emit('pointer', payload));
+    ch.on('broadcast', { event: 'typing' }, ({ payload }) => emit('typing', payload));
     ch.on('broadcast', { event: 'logout' }, ({ payload }) => {
       if ((payload as { user_id?: string }).user_id === currentUserId()) onLogout();
     });

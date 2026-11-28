@@ -1,6 +1,7 @@
 import {
   Activity,
   BarChart3,
+  BellRing,
   CalendarDays,
   ChevronsUpDown,
   FileText,
@@ -9,9 +10,12 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
+  MailWarning,
+  MessageCircle,
   Monitor,
   Moon,
   NotebookPen,
+  PenTool,
   Search,
   Settings,
   Sheet,
@@ -23,7 +27,8 @@ import { USER_ROLE_LABEL } from '../../../../shared/constants.ts';
 import { useAuth } from '../../lib/auth.tsx';
 import { usePresence, useRealtimeStatus } from '../../lib/realtime.ts';
 import { setTheme, useTheme } from '../../lib/theme.ts';
-import { useDashboard, useUserMap } from '../../lib/queries.ts';
+import { useChatUnread, useDashboard, useReminders, useUserMap } from '../../lib/queries.ts';
+import { todayISO } from '../../../../shared/invoice.ts';
 import { Avatar, Kbd } from '../ui/display.tsx';
 import { Menu } from '../ui/overlay.tsx';
 
@@ -38,13 +43,17 @@ export function Sidebar({ onNavigate, onSearch }: { onNavigate: () => void; onSe
   const status = useRealtimeStatus();
   const users = useUserMap();
   const { data: dash } = useDashboard();
+  const { data: unread } = useChatUnread();
+  const { data: reminders } = useReminders();
+  const today = todayISO();
+  const dueReminders = (reminders ?? []).filter((r) => !r.done && r.date <= today && (!r.assignee_id || r.assignee_id === user.id)).length;
   const others = presence.filter((p) => p.user_id !== user.id);
 
-  const Item = ({ to, icon: Icon, label, badge, end }: { to: string; icon: typeof Users; label: string; badge?: number | null; end?: boolean }) => (
+  const Item = ({ to, icon: Icon, label, badge, badgeLabel = 'en retard', tone, end }: { to: string; icon: typeof Users; label: string; badge?: number | null; badgeLabel?: string; tone?: 'accent'; end?: boolean }) => (
     <NavLink to={to} end={end} className={({ isActive }) => `sb-item ${isActive ? 'active' : ''}`} onClick={onNavigate}>
       <Icon aria-hidden />
       <span className="truncate">{label}</span>
-      {badge ? <span className="badge" aria-label={`${badge} en retard`}>{badge}</span> : null}
+      {badge ? <span className={`badge ${tone ?? ''}`} aria-label={`${badge} ${badgeLabel}`}>{badge}</span> : null}
     </NavLink>
   );
 
@@ -91,18 +100,22 @@ export function Sidebar({ onNavigate, onSearch }: { onNavigate: () => void; onSe
         <div className="sb-section">
           <Item to="/" end icon={LayoutDashboard} label="Tableau de bord" />
           <Item to="/calendar" icon={CalendarDays} label="Calendrier" />
+          <Item to="/chat" icon={MessageCircle} label="Discussion" badge={unread?.count} badgeLabel="non lus" tone="accent" />
+          <Item to="/reminders" icon={BellRing} label="Rappels" badge={dueReminders} badgeLabel="à faire" tone="accent" />
         </div>
         <div className="sb-section">
           <div className="sb-label">Activité</div>
           <Item to="/clients" icon={Users} label="Clients" />
           <Item to="/projects" icon={FolderKanban} label="Projets" />
-          <Item to="/invoices" icon={FileText} label="Factures" badge={dash?.revenue.overdue_count} />
+          <Item to="/invoices" icon={FileText} label="Factures" />
+          <Item to="/payment-reminders" icon={MailWarning} label="Relances" badge={dash?.revenue.overdue_count} badgeLabel="factures en retard" />
           <Item to="/finance" icon={BarChart3} label="Finances" />
         </div>
         <div className="sb-section">
           <div className="sb-label">Espace de travail</div>
           <Item to="/notes" icon={NotebookPen} label="Notes" />
           <Item to="/sheets" icon={Sheet} label="Tableur" />
+          <Item to="/drawings" icon={PenTool} label="Dessins" />
           <Item to="/documents" icon={FolderOpen} label="Documents" />
           <Item to="/vault" icon={KeyRound} label="Coffre-fort" />
         </div>

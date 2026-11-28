@@ -11,6 +11,7 @@ The interface is in French.
 - **Invoicing**: sequential numbering (`MI-YYYY-NNN`) assigned on issue, VAT per rate, partial payments, server-side PDF generation, finance overview.
 - **Notes**: block editor with checklists, live sync and three-way merge on concurrent edits.
 - **Spreadsheet**: formulas (French and English function names), sort and filter views, TSV clipboard, live cursors.
+- **Drawings**: shared whiteboards built on [Excalidraw](https://github.com/excalidraw/excalidraw), merged element by element so several people can draw at once, with live pointers.
 - **Vault**: client-side encryption (PBKDF2 + AES-256-GCM). The server only stores ciphertext.
 - **Calendar, documents, activity log**, light and dark themes.
 

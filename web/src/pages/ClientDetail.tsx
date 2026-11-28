@@ -20,6 +20,7 @@ import {
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { PAYMENT_METHOD_LABEL } from '../../../shared/constants.ts';
+import type { ContactValue } from '../../../shared/types.ts';
 import { ActivityFeed, Amount, ClientMark, ClientStatusPill, Crumbs, PageHeader, UserName } from '../components/common.tsx';
 import { useCreate } from '../components/create.tsx';
 import { DocumentRows, UploadDialog } from '../components/documents.tsx';
@@ -346,18 +347,24 @@ export default function ClientDetail() {
                       <dt>
                         <Mail aria-hidden /> E-mail
                       </dt>
-                      <dd className={c.email ? '' : 'empty'}>{c.email ? <a href={`mailto:${c.email}`} className="link">{c.email}</a> : 'Non renseigné'}</dd>
+                      <dd className={c.email || c.extra_emails.length ? '' : 'empty'}>
+                        {c.email ? <a href={`mailto:${c.email}`} className="link">{c.email}</a> : !c.extra_emails.length && 'Non renseigné'}
+                        <ExtraContactList items={c.extra_emails} href={(v) => `mailto:${v}`} />
+                      </dd>
                       <dt>
                         <Phone aria-hidden /> Téléphone
                       </dt>
-                      <dd className={c.phone ? '' : 'empty'}>{c.phone ? <a href={`tel:${c.phone.replace(/\s/g, '')}`} className="link">{c.phone}</a> : 'Non renseigné'}</dd>
+                      <dd className={c.phone || c.extra_phones.length ? '' : 'empty'}>
+                        {c.phone ? <a href={`tel:${c.phone.replace(/\s/g, '')}`} className="link">{c.phone}</a> : !c.extra_phones.length && 'Non renseigné'}
+                        <ExtraContactList items={c.extra_phones} href={(v) => `tel:${v.replace(/\s/g, '')}`} />
+                      </dd>
                       <dt>
                         <MapPin aria-hidden /> Adresse
                       </dt>
                       <dd className={c.address || c.city ? '' : 'empty'}>
                         {c.address || c.city ? (
                           <>
-                            {c.address && <div>{c.address}</div>}
+                            {c.address && <div className="pre">{c.address}</div>}
                             <div>{[c.postal_code, c.city].filter(Boolean).join(' ')}</div>
                             {c.country && c.country !== 'France' && <div>{c.country}</div>}
                           </>
@@ -421,5 +428,21 @@ export default function ClientDetail() {
       </div>
       {upload && c && <UploadDialog open onClose={() => setUpload(false)} defaults={{ client_id: c.id, kind: 'client_file' }} />}
     </>
+  );
+}
+
+function ExtraContactList({ items, href }: { items: ContactValue[]; href: (value: string) => string }) {
+  if (!items.length) return null;
+  return (
+    <div className="extra-contact-list">
+      {items.map((x, i) => (
+        <div key={i}>
+          <a href={href(x.value)} className="link">
+            {x.value}
+          </a>
+          {x.label && <span className="subtle"> · {x.label}</span>}
+        </div>
+      ))}
+    </div>
   );
 }

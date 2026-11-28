@@ -6,6 +6,9 @@ import type {
   Activity,
   BackupInfo,
   CalendarItem,
+  CalEvent,
+  ChatPage,
+  OverdueInvoice,
   Category,
   Client,
   ClientDetail,
@@ -21,6 +24,8 @@ import type {
   SearchResults,
   SessionInfo,
   Settings,
+  Drawing,
+  DrawingSummary,
   Sheet,
   SheetSummary,
   User,
@@ -58,6 +63,11 @@ export function useUserMap() {
 export const useNotes = () => useQuery({ queryKey: ['notes'], queryFn: get<NoteSummary[]>('/notes') });
 export const useNote = (id: string | undefined) =>
   useQuery({ queryKey: ['note', id], queryFn: get<Note>(`/notes/${id}`), enabled: !!id, staleTime: Infinity, refetchOnWindowFocus: false });
+export const useDrawings = () => useQuery({ queryKey: ['drawings'], queryFn: get<DrawingSummary[]>('/drawings') });
+export const useDrawing = (id: string | undefined) =>
+  // Never served from cache: the editor only reads the scene when it opens, so a cached copy
+  // would bring back an old version of a drawing edited since.
+  useQuery({ queryKey: ['drawing', id], queryFn: get<Drawing>(`/drawings/${id}`), enabled: !!id, staleTime: Infinity, gcTime: 0, refetchOnWindowFocus: false });
 export const useSheets = () => useQuery({ queryKey: ['sheets'], queryFn: get<SheetSummary[]>('/sheets') });
 export const useSheet = (id: string | undefined) =>
   useQuery({ queryKey: ['sheet', id], queryFn: get<Sheet>(`/sheets/${id}`), enabled: !!id, staleTime: Infinity, refetchOnWindowFocus: false });
@@ -77,6 +87,10 @@ export const useActivity = (params: { user?: string; entity?: string; limit?: nu
   qs.set('limit', String(params.limit ?? 80));
   return useQuery({ queryKey: ['activity', params], queryFn: get<Activity[]>(`/activity?${qs}`), placeholderData: (p) => p });
 };
+export const useChatUnread = () => useQuery({ queryKey: ['chat-unread'], queryFn: get<{ count: number }>('/chat/unread') });
+export const useChat = () => useQuery({ queryKey: ['chat'], queryFn: get<ChatPage>('/chat'), refetchOnWindowFocus: true });
+export const useReminders = () => useQuery({ queryKey: ['reminders'], queryFn: get<CalEvent[]>('/events/reminders') });
+export const useOverdue = () => useQuery({ queryKey: ['overdue'], queryFn: get<OverdueInvoice[]>('/invoices/overdue') });
 export const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: get<Settings>('/settings'), staleTime: 60_000 });
 export const useBackups = (enabled: boolean) => useQuery({ queryKey: ['backups'], queryFn: get<BackupInfo[]>('/backups'), enabled });
 export const useSessions = () => useQuery({ queryKey: ['sessions'], queryFn: get<SessionInfo[]>('/auth/sessions') });

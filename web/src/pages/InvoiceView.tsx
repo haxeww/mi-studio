@@ -6,6 +6,7 @@ import {
   Download,
   FileDown,
   FileText,
+  MailWarning,
   MoreHorizontal,
   Paperclip,
   Pencil,
@@ -24,6 +25,7 @@ import { todayISO } from '../../../shared/invoice.ts';
 import type { Invoice } from '../../../shared/types.ts';
 import { ActivityFeed, Amount, Crumbs, DueDate, InvoiceStatusPill, PageHeader, UserName } from '../components/common.tsx';
 import { DocumentRows, UploadDialog } from '../components/documents.tsx';
+import { DunningDialog, LEVEL_LABEL } from '../components/DunningDialog.tsx';
 import { PaymentDialog } from '../components/forms/PaymentForm.tsx';
 import { FitToWidth } from '../components/FitToWidth.tsx';
 import { InvoiceDocument, snapshotFromClient } from '../components/InvoiceDocument.tsx';
@@ -43,6 +45,7 @@ export default function InvoiceView() {
   const { data: settings } = useSettings();
   const [paying, setPaying] = useState(false);
   const [attach, setAttach] = useState(false);
+  const [dunning, setDunning] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
   const shareable = useMemo(() => canShareFiles(), []);
 
@@ -115,6 +118,11 @@ export default function InvoiceView() {
                     Émettre
                   </Button>
                 </>
+              )}
+              {inv.display_status === 'overdue' && (
+                <Button size="sm" icon={MailWarning} onClick={() => setDunning(true)}>
+                  Relancer
+                </Button>
               )}
               {inv.status === 'sent' && (
                 <Button size="sm" variant="primary" icon={CreditCard} onClick={() => setPaying(true)}>
@@ -271,6 +279,42 @@ export default function InvoiceView() {
                   </dl>
                 </div>
 
+                {(data.reminders.length > 0 || inv.display_status === 'overdue') && (
+                  <div className="side-card">
+                    <div className="side-card-head">
+                      Relances
+                      {inv.display_status === 'overdue' && (
+                        <button type="button" className="icon-btn sm" aria-label="Relancer" title="Relancer" onClick={() => setDunning(true)}>
+                          <MailWarning aria-hidden />
+                        </button>
+                      )}
+                    </div>
+                    {data.reminders.length ? (
+                      <ul className="payments">
+                        {data.reminders.map((r) => (
+                          <li key={r.id}>
+                            <span className="pay-dot" style={{ background: 'var(--warn)', boxShadow: '0 0 0 3px var(--warn-soft)' }} aria-hidden />
+                            <div className="grow" style={{ minWidth: 0 }}>
+                              <div className="row between">
+                                <span className="medium">{LEVEL_LABEL[r.level]}</span>
+                                <span className="subtle small">{dateShort(r.sent_at)}</span>
+                              </div>
+                              <div className="subtle small truncate">
+                                <UserName userId={r.created_by} />
+                                {r.note ? ` · ${r.note}` : ''}
+                              </div>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <div className="subtle small" style={{ padding: '4px 0 6px' }}>
+                        En retard depuis le {dateShort(inv.due_date)}, pas encore relancée.
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="side-card">
                   <div className="side-card-head">Historique des paiements</div>
                   {inv.payments?.length ? (
@@ -343,6 +387,15 @@ export default function InvoiceView() {
           )}
         </div>
       </div>
+      {dunning && inv && data && (
+        <DunningDialog
+          invoice={inv}
+          clientEmail={inv.client_snapshot?.email ?? data.client.email}
+          daysLate={Math.max(1, -daysUntil(inv.due_date!))}
+          previous={data.reminders.length}
+          onClose={() => setDunning(false)}
+        />
+      )}
       {paying && inv && <PaymentDialog open onClose={() => setPaying(false)} invoice={inv} />}
       {attach && inv && <UploadDialog open onClose={() => setAttach(false)} defaults={{ kind: 'invoice', client_id: inv.client_id, project_id: inv.project_id, invoice_id: inv.id }} />}
     </>

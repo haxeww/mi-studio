@@ -34,6 +34,11 @@ export interface Category {
   usage?: number;
 }
 
+export interface ContactValue {
+  value: string;
+  label?: string | null;
+}
+
 export interface Client {
   id: string;
   first_name: string | null;
@@ -41,6 +46,8 @@ export interface Client {
   company: string | null;
   email: string | null;
   phone: string | null;
+  extra_emails: ContactValue[];
+  extra_phones: ContactValue[];
   address: string | null;
   postal_code: string | null;
   city: string | null;
@@ -213,6 +220,69 @@ export interface Sheet extends SheetSummary {
   cells: SheetCell[];
 }
 
+export interface DrawingSummary {
+  id: string;
+  name: string;
+  position: number;
+  background: string;
+  element_count: number;
+  updated_by: string | null;
+  updated_at: string;
+  created_at: string;
+}
+
+/** An Excalidraw element as stored: opaque apart from the fields used to merge. */
+export interface DrawingElement {
+  id: string;
+  version: number;
+  versionNonce: number;
+  isDeleted?: boolean;
+  [key: string]: unknown;
+}
+
+export interface DrawingFile {
+  id: string;
+  mimeType: string;
+  dataURL: string;
+  created: number;
+}
+
+export interface Drawing extends DrawingSummary {
+  elements: DrawingElement[];
+  files: Record<string, DrawingFile>;
+}
+
+export interface ChatMessage {
+  id: string;
+  user_id: string | null;
+  body: string;
+  created_at: string;
+  edited_at: string | null;
+}
+
+export interface ChatPage {
+  messages: ChatMessage[];
+  has_more: boolean;
+  /** Where each member stopped reading (read receipts). */
+  reads: Record<string, string>;
+}
+
+export interface InvoiceReminder {
+  id: string;
+  invoice_id: string;
+  level: number;
+  note: string | null;
+  sent_at: string;
+  created_by: string | null;
+}
+
+export interface OverdueInvoice {
+  invoice: Invoice;
+  client_email: string | null;
+  days_late: number;
+  reminders: InvoiceReminder[];
+}
+
 export interface CalEvent {
   id: string;
   title: string;
@@ -225,6 +295,8 @@ export interface CalEvent {
   description: string | null;
   location: string | null;
   done: boolean;
+  /** Reminders: who it is for (null: everyone). */
+  assignee_id: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -410,6 +482,7 @@ export interface InvoiceDetail {
   project: Project | null;
   documents: DocumentFile[];
   activity: Activity[];
+  reminders: InvoiceReminder[];
 }
 
 export interface AuthState {

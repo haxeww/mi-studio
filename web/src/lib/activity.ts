@@ -9,6 +9,7 @@ const NOUN: Record<string, string> = {
   invoice: 'la facture',
   note: 'la note',
   sheet: 'la feuille',
+  drawing: 'le dessin',
   event: "l'événement",
   document: 'le document',
   vault: "l'accès",
@@ -23,6 +24,7 @@ export const ENTITY_LABEL: Record<string, string> = {
   invoice: 'Factures',
   note: 'Notes',
   sheet: 'Tableur',
+  drawing: 'Dessins',
   event: 'Calendrier',
   document: 'Documents',
   vault: 'Coffre-fort',
@@ -44,6 +46,8 @@ export function activityHref(a: Activity): string | null {
       return `/notes/${a.entity_id}`;
     case 'sheet':
       return `/sheets/${a.entity_id}`;
+    case 'drawing':
+      return `/drawings/${a.entity_id}`;
     case 'event':
       return `/calendar?event=${a.entity_id}`;
     case 'document':
@@ -81,6 +85,8 @@ export function describeActivity(a: Activity): { verb: string; target: string | 
       return { verb: 'a enregistré un paiement sur', target: label, detail: [amount, method].filter(Boolean).join(' · ') || null };
     case 'paid':
       return { verb: 'a soldé la facture', target: label, detail: [amount, method].filter(Boolean).join(' · ') || null };
+    case 'reminded':
+      return { verb: 'a relancé', target: label, detail: typeof m.level === 'number' ? (['', 'rappel courtois', 'relance ferme', 'dernier rappel'][m.level] ?? null) : null };
     case 'payment_deleted':
       return { verb: 'a supprimé un paiement de', target: label, detail: amount };
     case 'pinned':

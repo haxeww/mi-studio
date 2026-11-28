@@ -1,8 +1,9 @@
+import { Plus, X } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { CLIENT_STATUS_LABEL, CLIENT_STATUSES, type ClientStatus } from '../../../../shared/constants.ts';
 import { todayISO } from '../../../../shared/invoice.ts';
 import { clientPatchSchema, clientSchema } from '../../../../shared/schemas.ts';
-import type { Client } from '../../../../shared/types.ts';
+import type { Client, ContactValue } from '../../../../shared/types.ts';
 import { http } from '../../lib/api.ts';
 import { useAction } from '../../lib/queries.ts';
 import { useForm } from '../../lib/use-form.ts';
@@ -16,6 +17,8 @@ type Values = {
   last_name: string;
   email: string;
   phone: string;
+  extra_emails: ContactValue[];
+  extra_phones: ContactValue[];
   address: string;
   postal_code: string;
   city: string;
@@ -35,6 +38,8 @@ function initialValues(c?: Partial<Client> | null): Values {
     last_name: c?.last_name ?? '',
     email: c?.email ?? '',
     phone: c?.phone ?? '',
+    extra_emails: c?.extra_emails ?? [],
+    extra_phones: c?.extra_phones ?? [],
     address: c?.address ?? '',
     postal_code: c?.postal_code ?? '',
     city: c?.city ?? '',
@@ -78,7 +83,13 @@ export function ClientFormDialog({
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const data = f.validate(editing ? clientPatchSchema : clientSchema);
+    // Rows left empty are dropped rather than rejected.
+    const filled = (list: ContactValue[]) => list.filter((x) => x.value.trim()).map((x) => ({ value: x.value, label: x.label?.trim() || null }));
+    const data = f.validate(editing ? clientPatchSchema : clientSchema, {
+      ...v,
+      extra_emails: filled(v.extra_emails),
+      extra_phones: filled(v.extra_phones),
+    });
     if (data) save.mutate(data);
   };
   const v = f.values;
@@ -111,13 +122,15 @@ export function ClientFormDialog({
               <Field label="Téléphone" error={e.phone} htmlFor="c-phone">
                 <Input id="c-phone" type="tel" value={v.phone} onChange={(x) => f.set('phone', x)} placeholder="06 12 34 56 78" />
               </Field>
+              <ExtraContacts kind="email" items={v.extra_emails} onChange={(x) => f.set('extra_emails', x)} errors={e} />
+              <ExtraContacts kind="phone" items={v.extra_phones} onChange={(x) => f.set('extra_phones', x)} errors={e} />
             </div>
           </div>
           <div className="form-section">
             <div className="form-section-title">Adresse & société</div>
             <div className="form-grid cols-3">
               <Field label="Adresse" className="span-2" htmlFor="c-addr" error={e.address}>
-                <Input id="c-addr" value={v.address} onChange={(x) => f.set('address', x)} placeholder="12 rue Cardinale" />
+                <Textarea id="c-addr" value={v.address} onChange={(x) => f.set('address', x)} rows={1} autoGrow placeholder="12 rue Cardinale" />
               </Field>
               <Field label="Code postal" htmlFor="c-zip" error={e.postal_code}>
                 <Input id="c-zip" value={v.postal_code} onChange={(x) => f.set('postal_code', x)} inputMode="numeric" />
@@ -140,9 +153,9 @@ export function ClientFormDialog({
             </div>
           </div>
           <div className="form-section">
-            <div className="form-section-title">Suivi</div>
+            <div className="form-section-title">Suivi de la relation</div>
             <div className="form-grid">
-              <Field label="Statut" htmlFor="c-status">
+              <Field label="Statut" htmlFor="c-status" hint="Prospect : pas encore client · Actif : travaille avec vous · Inactif : archivé">
                 <Select
                   id="c-status"
                   value={v.status}
@@ -169,5 +182,55 @@ export function ClientFormDialog({
         </div>
       </form>
     </Dialog>
+  );
+}
+
+/** Additional e-mails or phone numbers, each with an optional label. */
+function ExtraContacts({
+  kind,
+  items,
+  onChange,
+  errors,
+}: {
+  kind: 'email' | 'phone';
+  items: ContactValue[];
+  onChange: (items: ContactValue[]) => void;
+  errors: Record<string, string>;
+}) {
+  const key = kind === 'email' ? 'extra_emails' : 'extra_phones';
+  const message = Object.entries(errors).find(([k]) => k === key || k.startsWith(`${key}.`))?.[1];
+  const setAt = (i: number, patch: Partial<ContactValue>) => onChange(items.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  return (
+    <div className="extra-contacts">
+      {items.map((x, i) => (
+        <div key={i} className="extra-contact">
+          <Input
+            type={kind === 'email' ? 'email' : 'tel'}
+            value={x.value}
+            onChange={(val) => setAt(i, { value: val })}
+            invalid={!!errors[`${key}.${i}.value`]}
+            placeholder={kind === 'email' ? 'autre@entreprise.fr' : '04 91 00 00 00'}
+            aria-label={kind === 'email' ? `E-mail supplémentaire ${i + 1}` : `Téléphone supplémentaire ${i + 1}`}
+            autoFocus={!x.value && i === items.length - 1}
+          />
+          <Input
+            className="extra-contact-label"
+            value={x.label ?? ''}
+            onChange={(val) => setAt(i, { label: val })}
+            placeholder="Libellé"
+            aria-label="Libellé (Comptabilité, Perso…)"
+          />
+          <button type="button" className="icon-btn sm" onClick={() => onChange(items.filter((_, j) => j !== i))} aria-label="Retirer" title="Retirer">
+            <X aria-hidden />
+          </button>
+        </div>
+      ))}
+      {message && <div className="field-error">{message}</div>}
+      {items.length < 10 && (
+        <button type="button" className="btn btn-ghost btn-sm extra-contact-add" onClick={() => onChange([...items, { value: '', label: '' }])}>
+          <Plus aria-hidden /> {kind === 'email' ? 'Ajouter un e-mail' : 'Ajouter un numéro'}
+        </button>
+      )}
+    </div>
   );
 }

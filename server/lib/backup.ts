@@ -13,6 +13,8 @@ const MANUAL_KEPT = 10;
 /** Parents before children, so a restore can insert in this order. */
 export const BACKUP_TABLES = [
   'users',
+  'messages',
+  'message_reads',
   'settings',
   'counters',
   'categories',
@@ -22,10 +24,14 @@ export const BACKUP_TABLES = [
   'invoices',
   'invoice_items',
   'payments',
+  'invoice_reminders',
   'documents',
   'notes',
   'sheets',
   'sheet_cells',
+  'drawings',
+  'drawing_elements',
+  'drawing_files',
   'events',
   'vault_entries',
   'activity',

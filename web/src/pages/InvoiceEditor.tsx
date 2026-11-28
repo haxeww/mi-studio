@@ -237,7 +237,7 @@ function Editor({ invoice, settings }: { invoice: Invoice | null; settings: NonN
                   <ProjectPicker id="inv-project" value={v.project_id} clientId={v.client_id} onChange={(pid) => f.set('project_id', pid)} />
                 </Field>
                 <Field label="Objet" optional className="span-2" htmlFor="inv-subject">
-                  <Input id="inv-subject" value={v.subject} onChange={(x) => f.set('subject', x)} placeholder="Création de l'identité visuelle" />
+                  <Textarea id="inv-subject" value={v.subject} onChange={(x) => f.set('subject', x)} rows={1} autoGrow placeholder="Création de l'identité visuelle" />
                 </Field>
               </div>
               <div className="form-grid cols-3">

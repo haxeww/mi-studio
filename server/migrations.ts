@@ -309,4 +309,113 @@ export const migrations: string[] = [
     END IF;
   END $$;
   `,
+
+  /* 2: whiteboards (Excalidraw scenes, merged element by element) */ `
+  CREATE TABLE drawings (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    position   DOUBLE PRECISION NOT NULL DEFAULT 0,
+    background TEXT NOT NULL DEFAULT '#ffffff',
+    created_by TEXT REFERENCES users (id) ON DELETE SET NULL,
+    updated_by TEXT REFERENCES users (id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  -- One row per element; the highest version wins (ties: lowest nonce), as in Excalidraw's own
+  -- reconciliation. Deleted elements stay as tombstones so stale edits cannot resurrect them.
+  CREATE TABLE drawing_elements (
+    drawing_id    TEXT NOT NULL REFERENCES drawings (id) ON DELETE CASCADE,
+    id            TEXT NOT NULL,
+    version       INTEGER NOT NULL,
+    version_nonce BIGINT NOT NULL,
+    deleted       BOOLEAN NOT NULL DEFAULT false,
+    data          JSONB NOT NULL,
+    updated_at    TEXT NOT NULL,
+    PRIMARY KEY (drawing_id, id)
+  );
+
+  -- Pasted images, immutable once added.
+  CREATE TABLE drawing_files (
+    drawing_id TEXT NOT NULL REFERENCES drawings (id) ON DELETE CASCADE,
+    id         TEXT NOT NULL,
+    mime_type  TEXT NOT NULL,
+    data_url   TEXT NOT NULL,
+    created    BIGINT NOT NULL,
+    PRIMARY KEY (drawing_id, id)
+  );
+
+  ALTER TABLE drawings ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE drawing_elements ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE drawing_files ENABLE ROW LEVEL SECURITY;
+  DO $$
+  BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+      REVOKE ALL ON drawings, drawing_elements, drawing_files FROM anon, authenticated;
+    END IF;
+  END $$;
+  `,
+
+  /* 3: more than one e-mail and phone per client (the main ones stay in email / phone) */ `
+  ALTER TABLE clients
+    ADD COLUMN extra_emails TEXT NOT NULL DEFAULT '[]',
+    ADD COLUMN extra_phones TEXT NOT NULL DEFAULT '[]';
+  `,
+
+  /* 4: team chat, reminders with notifications, payment reminders, push subscriptions */ `
+  CREATE TABLE messages (
+    id         TEXT PRIMARY KEY,
+    user_id    TEXT REFERENCES users (id) ON DELETE SET NULL,
+    body       TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    edited_at  TEXT
+  );
+  CREATE INDEX idx_messages_created ON messages (created_at);
+
+  -- Where each person stopped reading the chat.
+  CREATE TABLE message_reads (
+    user_id      TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+    last_read_at TEXT NOT NULL
+  );
+
+  -- Reminders are calendar events of type 'reminder': who they are for, and whether the
+  -- due-time notification went out (date + start_time, Europe/Paris; 09:00 without a time).
+  ALTER TABLE events
+    ADD COLUMN assignee_id TEXT REFERENCES users (id) ON DELETE SET NULL,
+    ADD COLUMN notified_at TEXT;
+  CREATE INDEX idx_events_due ON events (date) WHERE type = 'reminder' AND done = 0 AND notified_at IS NULL;
+
+  -- Payment reminders sent for an invoice (the e-mail itself goes from the user's mailbox).
+  CREATE TABLE invoice_reminders (
+    id         TEXT PRIMARY KEY,
+    invoice_id TEXT NOT NULL REFERENCES invoices (id) ON DELETE CASCADE,
+    level      INTEGER NOT NULL,
+    note       TEXT,
+    sent_at    TEXT NOT NULL,
+    created_by TEXT REFERENCES users (id) ON DELETE SET NULL
+  );
+  CREATE INDEX idx_invoice_reminders_invoice ON invoice_reminders (invoice_id);
+
+  -- Web Push subscriptions, one per installed app / browser.
+  CREATE TABLE push_subscriptions (
+    endpoint   TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    p256dh     TEXT NOT NULL,
+    auth       TEXT NOT NULL,
+    user_agent TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_push_user ON push_subscriptions (user_id);
+
+  ALTER TABLE messages ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE message_reads ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE invoice_reminders ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE push_subscriptions ENABLE ROW LEVEL SECURITY;
+  DO $$
+  BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+      REVOKE ALL ON messages, message_reads, invoice_reminders, push_subscriptions FROM anon, authenticated;
+    END IF;
+  END $$;
+  `,
 ];

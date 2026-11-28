@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { INVOICE_STATUS_LABEL, PAYMENT_METHODS } from '../../shared/constants.ts';
 import { addDaysISO, computeTotals, todayISO } from '../../shared/invoice.ts';
-import { invoiceSchema, invoiceStatusSchema, paymentSchema, type InvoiceInput, type InvoicingSettings, type StudioSettings } from '../../shared/schemas.ts';
+import { invoiceReminderSchema, invoiceSchema, invoiceStatusSchema, paymentSchema, type InvoiceInput, type InvoicingSettings, type StudioSettings } from '../../shared/schemas.ts';
 import { invoiceFileName, invoicePdf } from '../lib/invoice-pdf.ts';
-import type { ClientSnapshot, InvoiceDetail, InvoiceItem } from '../../shared/types.ts';
+import type { ClientSnapshot, InvoiceDetail, InvoiceItem, InvoiceReminder, OverdueInvoice } from '../../shared/types.ts';
 import { all, get, getSetting, insert, run, tx, update } from '../db.ts';
 import { record } from '../lib/audit.ts';
 import { body, HttpError, notFound, router, validate } from '../lib/http.ts';
@@ -185,6 +185,62 @@ invoiceRoutes.get('/next-number', async (c) => {
   return c.json(await peekNextNumber(year));
 });
 
+// Payment reminders
+const mapReminder = (r: Record<string, unknown>): InvoiceReminder => ({
+  id: r.id as string,
+  invoice_id: r.invoice_id as string,
+  level: Number(r.level),
+  note: (r.note as string) ?? null,
+  sent_at: r.sent_at as string,
+  created_by: (r.created_by as string) ?? null,
+});
+const remindersOf = async (invoiceId: string) =>
+  (await all('SELECT * FROM invoice_reminders WHERE invoice_id = ? ORDER BY sent_at', invoiceId)).map(mapReminder);
+
+/** Unpaid invoices past their due date, most overdue first, with the reminders already sent. */
+invoiceRoutes.get('/overdue', async (c) => {
+  const today = todayISO();
+  const rows = await all(
+    `${INVOICE_SELECT} WHERE i.status = 'sent' AND i.paid_total < i.total AND i.due_date < ? ORDER BY i.due_date, i.number`,
+    today,
+  );
+  const reminders = await all(
+    `SELECT r.* FROM invoice_reminders r JOIN invoices i ON i.id = r.invoice_id
+     WHERE i.status = 'sent' AND i.due_date < ? ORDER BY r.sent_at`,
+    today,
+  );
+  const emails = new Map(
+    (await all<{ id: string; email: string | null }>(`SELECT id, email FROM clients WHERE id IN (SELECT client_id FROM invoices WHERE status = 'sent' AND due_date < ?)`, today)).map(
+      (r) => [r.id, r.email],
+    ),
+  );
+  const day = 86400_000;
+  return c.json<OverdueInvoice[]>(
+    rows.map((r) => {
+      const invoice = mapInvoice(r, today);
+      return {
+        invoice,
+        client_email: invoice.client_snapshot?.email ?? emails.get(invoice.client_id) ?? null,
+        days_late: Math.round((Date.parse(today) - Date.parse(invoice.due_date!)) / day),
+        reminders: reminders.filter((x) => x.invoice_id === invoice.id).map(mapReminder),
+      };
+    }),
+  );
+});
+
+/** Records that a reminder went out (the e-mail itself is sent from the user's mailbox). */
+invoiceRoutes.post('/:id/reminders', async (c) => {
+  const id = c.req.param('id');
+  const data = await body(c, invoiceReminderSchema);
+  const inv = await loadInvoice(id);
+  if (!inv) throw notFound('Facture');
+  if (inv.status !== 'sent') throw new HttpError(409, 'Seule une facture envoyée et non soldée peut être relancée');
+  const reminder: InvoiceReminder = { id: newId(), invoice_id: id, level: data.level, note: data.note ?? null, sent_at: nowISO(), created_by: c.get('user').id };
+  await insert('invoice_reminders', { ...reminder });
+  await record(c, { action: 'reminded', entity: 'invoice', id, label: labelOf(inv), meta: { level: data.level }, ...ctxIds(inv) });
+  return c.json(await remindersOf(id), 201);
+});
+
 invoiceRoutes.post('/', async (c) => {
   const raw = await c.req.json().catch(() => null);
   const data = validate(invoiceSchema, raw);
@@ -223,6 +279,7 @@ invoiceRoutes.get('/:id', async (c) => {
     project: projectRow ? mapProject(projectRow) : null,
     documents: (await all(`${DOCUMENT_SELECT} WHERE d.invoice_id = ? ORDER BY d.created_at DESC`, id)).map(mapDocument),
     activity: await activityFor("entity_type = 'invoice' AND entity_id = ?", [id], 40),
+    reminders: await remindersOf(id),
   };
   return c.json(detail);
 });

@@ -3,6 +3,9 @@ import { app } from './app.ts';
 import { createClient, ensureSchema, withScope, type Sql } from './db.ts';
 import { configure, type Bindings } from './env.ts';
 import { createBackup } from './lib/backup.ts';
+import { processDueReminders } from './lib/reminders.ts';
+
+const BACKUP_CRON = '30 2 * * *';
 
 interface ExecutionContext {
   waitUntil(promise: Promise<unknown>): void;
@@ -30,12 +33,17 @@ export default {
     return scoped(bindings, ctx, async () => app.fetch(request, bindings, ctx as unknown as Parameters<typeof app.fetch>[2]));
   },
 
-  /** Daily backup (Cron Trigger, see wrangler.jsonc). */
-  scheduled(_controller: unknown, bindings: Bindings, ctx: ExecutionContext) {
+  /** Cron Triggers (wrangler.jsonc): the nightly backup, and due reminders every minute. */
+  scheduled(controller: { cron: string }, bindings: Bindings, ctx: ExecutionContext) {
     ctx.waitUntil(
       scoped(bindings, ctx, async () => {
-        const b = await createBackup(false);
-        console.log(`[backup] ${b.name} (${Math.round(b.size / 1024)} KB)`);
+        if (controller.cron === BACKUP_CRON) {
+          const b = await createBackup(false);
+          console.log(`[backup] ${b.name} (${Math.round(b.size / 1024)} KB)`);
+        } else {
+          const pushed = await processDueReminders();
+          if (pushed) console.log(`[reminders] ${pushed} notification(s)`);
+        }
       }),
     );
   },

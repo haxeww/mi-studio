@@ -76,7 +76,7 @@ export function InvoiceDocument({
             <div className="inv-client">
               <div className="strong">{client.name}</div>
               {client.contact && <div>{client.contact}</div>}
-              {client.address && <div>{client.address}</div>}
+              {client.address && <div className="pre">{client.address}</div>}
               {(client.postal_code || client.city) && <div>{[client.postal_code, client.city].filter(Boolean).join(' ')}</div>}
               {client.country && client.country !== 'France' && <div>{client.country}</div>}
               {client.email && <div>{client.email}</div>}
@@ -89,7 +89,7 @@ export function InvoiceDocument({
         {data.subject && (
           <div>
             <div className="inv-label">Objet</div>
-            <div className="inv-subject">{data.subject}</div>
+            <div className="inv-subject pre">{data.subject}</div>
           </div>
         )}
       </section>
