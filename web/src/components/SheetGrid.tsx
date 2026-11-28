@@ -39,7 +39,7 @@ import type { RealtimeChange, Sheet } from '../../../shared/types.ts';
 import { ApiError, CLIENT_ID, http } from '../lib/api.ts';
 import { createEvaluator, FUNCTION_LIST } from '../lib/formula.ts';
 import { displayCell, sortKey } from '../lib/sheet-format.ts';
-import { onRealtime, usePresence } from '../lib/realtime.ts';
+import { onRealtime, sendCursor, usePresence } from '../lib/realtime.ts';
 import { useUserMap } from '../lib/queries.ts';
 import { useAuth } from '../lib/auth.tsx';
 import { Button } from './ui/button.tsx';
@@ -489,7 +489,7 @@ export function SheetGrid({ sheet, onReload }: { sheet: Sheet; onReload: () => P
     [sheet.id, user.id],
   );
   useEffect(() => {
-    const t = setTimeout(() => http.post('/realtime/cursor', { sheetId: sheet.id, r: sel.r, c: sel.c }).catch(() => {}), 120);
+    const t = setTimeout(() => sendCursor({ sheetId: sheet.id, r: sel.r, c: sel.c }), 120);
     return () => clearTimeout(t);
   }, [sel.r, sel.c, sheet.id]);
   const here = new Set(presence.filter((p) => p.path === `/sheets/${sheet.id}`).map((p) => p.user_id));

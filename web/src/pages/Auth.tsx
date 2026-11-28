@@ -4,6 +4,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { loginSchema, setupSchema } from '../../../shared/schemas.ts';
 import type { AuthState } from '../../../shared/types.ts';
 import { ApiError, http } from '../lib/api.ts';
+import { authErrorMessage, supabase } from '../lib/supabase.ts';
 import { useForm } from '../lib/use-form.ts';
 import { Button } from '../components/ui/button.tsx';
 import { Callout } from '../components/ui/display.tsx';
@@ -30,6 +31,19 @@ function AuthFrame({ title, lede, children, foot }: { title: string; lede: strin
   );
 }
 
+/** Signs in with Supabase Auth, then lets the API check the account belongs to the studio. */
+async function signIn(email: string, password: string): Promise<AuthState> {
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) throw error;
+  try {
+    return await http.post<AuthState>('/auth/signed-in');
+  } catch (err) {
+    await supabase.auth.signOut({ scope: 'local' });
+    if (err instanceof ApiError && err.status === 401) throw new ApiError("Ce compte n'a pas accès à l'espace du studio", 401);
+    throw err;
+  }
+}
+
 export function LoginScreen() {
   const qc = useQueryClient();
   const f = useForm({ email: '', password: '' });
@@ -42,10 +56,9 @@ export function LoginScreen() {
     setBusy(true);
     setError(null);
     try {
-      const state = await http.post<AuthState>('/auth/login', data);
-      qc.setQueryData(['auth'], state);
+      qc.setQueryData(['auth'], await signIn(data.email, data.password));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Connexion impossible');
+      setError(err instanceof ApiError ? err.message : authErrorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -92,10 +105,10 @@ export function SetupScreen() {
     setBusy(true);
     setError(null);
     try {
-      const state = await http.post<AuthState>('/auth/setup', data);
-      qc.setQueryData(['auth'], state);
+      await http.post('/auth/setup', data);
+      qc.setQueryData(['auth'], await signIn(data.email, data.password));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Configuration impossible');
+      setError(err instanceof ApiError ? err.message : authErrorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -106,7 +119,7 @@ export function SetupScreen() {
       lede="Créez le compte administrateur du studio. Vous pourrez ensuite inviter votre associé depuis les paramètres."
       foot={
         <span className="row gap-2">
-          <ShieldCheck size={13} aria-hidden /> Mot de passe haché avec scrypt, jamais stocké en clair
+          <ShieldCheck size={13} aria-hidden /> Mot de passe haché par Supabase Auth, jamais stocké en clair
         </span>
       }
     >

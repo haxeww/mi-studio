@@ -1,9 +1,13 @@
-// Realtime client: one EventSource per tab. Changes made by others invalidate cached queries;
-// pages with live editing (notes, sheets) subscribe to the raw events to merge in place.
+// Realtime client over Supabase Realtime: one private channel ("studio") per tab.
+// The API broadcasts a "change" after every mutation: changes made by others invalidate cached
+// queries, and pages with live editing (notes, sheets) subscribe to the raw events to merge in place.
+// Presence (who is where) and spreadsheet cursors go peer to peer on the same channel.
 import type { QueryClient } from '@tanstack/react-query';
+import type { RealtimeChannel } from '@supabase/supabase-js';
 import { useSyncExternalStore } from 'react';
 import type { PresenceEntry, RealtimeChange } from '../../../shared/types.ts';
-import { CLIENT_ID, http } from './api.ts';
+import { CLIENT_ID } from './api.ts';
+import { currentUserId, supabase } from './supabase.ts';
 
 type Handler<T> = (data: T) => void;
 const handlers = new Map<string, Set<Handler<unknown>>>();
@@ -47,98 +51,118 @@ export function invalidateAll(qc: QueryClient) {
   return qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'note' && q.queryKey[0] !== 'sheet' });
 }
 
+let channel: RealtimeChannel | null = null;
+let joined = false;
 let lastLocation: { path: string | null; label: string | null } = { path: null, label: null };
+
+function track() {
+  const userId = currentUserId();
+  if (!channel || !joined || !userId) return;
+  const entry: PresenceEntry = { user_id: userId, ...lastLocation, at: new Date().toISOString() };
+  channel.track(entry).catch(() => {});
+}
+
 export function reportLocation(path: string | null, label: string | null) {
   lastLocation = { path, label };
-  http.post('/realtime/presence', lastLocation).catch(() => {});
+  track();
+}
+
+export function sendCursor(cursor: { sheetId: string; r: number; c: number }) {
+  const userId = currentUserId();
+  if (!channel || !joined || !userId) return;
+  channel.send({ type: 'broadcast', event: 'cursor', payload: { ...cursor, user_id: userId, origin: CLIENT_ID } }).catch(() => {});
+}
+
+function readPresence(ch: RealtimeChannel) {
+  // One entry per user: their most recently active tab.
+  const byUser = new Map<string, PresenceEntry>();
+  for (const metas of Object.values(ch.presenceState<PresenceEntry>())) {
+    for (const m of metas) {
+      const prev = byUser.get(m.user_id);
+      if (!prev || prev.at < m.at) byUser.set(m.user_id, { user_id: m.user_id, path: m.path ?? null, label: m.label ?? null, at: m.at });
+    }
+  }
+  presence = [...byUser.values()];
+  notify();
+  emit('presence', presence);
 }
 
 export function connectRealtime(qc: QueryClient, onLogout: () => void): () => void {
-  let es: EventSource | null = null;
   let stopped = false;
-  let everOpened = false;
-  let retry: ReturnType<typeof setTimeout> | null = null;
-  // The server pings every 25 s. Phones freeze background apps and may drop the stream
-  // without any error event: a stale stream is reopened (and everything refetched).
-  let lastSeen = Date.now();
-  const seen = () => {
-    lastSeen = Date.now();
-  };
+  let everJoined = false;
 
-  const open = () => {
+  const open = async () => {
     if (stopped) return;
-    seen();
-    es = new EventSource(`/api/realtime?client=${encodeURIComponent(CLIENT_ID)}`);
-    es.addEventListener('ping', seen);
-    es.addEventListener('hello', (e) => {
-      seen();
-      presence = (JSON.parse((e as MessageEvent).data) as { presence: PresenceEntry[] }).presence;
-      status = 'open';
-      notify();
-      if (everOpened) {
-        // We may have missed events while disconnected: resync everything.
-        qc.invalidateQueries();
-        emit('reconnect', null);
-      }
-      everOpened = true;
-      if (lastLocation.path) reportLocation(lastLocation.path, lastLocation.label);
+    status = 'connecting';
+    notify();
+    // Private channels authorize with the user's access token (RLS on realtime.messages).
+    await supabase.realtime.setAuth();
+    if (stopped) return;
+    const ch = supabase.channel('studio', {
+      config: { private: true, broadcast: { self: false }, presence: { key: CLIENT_ID } },
     });
-    es.addEventListener('change', (e) => {
-      seen();
-      const change = JSON.parse((e as MessageEvent).data) as RealtimeChange;
+    channel = ch;
+    ch.on('broadcast', { event: 'change' }, ({ payload }) => {
+      const change = payload as RealtimeChange;
       emit('change', change);
       if (change.origin !== CLIENT_ID) {
         invalidateAll(qc);
         if (change.entity === 'user') qc.invalidateQueries({ queryKey: ['me'] });
       }
     });
-    es.addEventListener('presence', (e) => {
-      seen();
-      presence = JSON.parse((e as MessageEvent).data) as PresenceEntry[];
-      notify();
-      emit('presence', presence);
+    ch.on('broadcast', { event: 'cursor' }, ({ payload }) => emit('cursor', payload));
+    ch.on('broadcast', { event: 'logout' }, ({ payload }) => {
+      if ((payload as { user_id?: string }).user_id === currentUserId()) onLogout();
     });
-    es.addEventListener('cursor', (e) => emit('cursor', JSON.parse((e as MessageEvent).data)));
-    es.addEventListener('logout', () => onLogout());
-    es.onerror = () => {
-      status = 'offline';
-      notify();
-      if (es && es.readyState === EventSource.CLOSED && !stopped) {
-        retry = setTimeout(open, 4000);
+    ch.on('presence', { event: 'sync' }, () => readPresence(ch));
+    ch.subscribe((state) => {
+      if (channel !== ch) return;
+      if (state === 'SUBSCRIBED') {
+        joined = true;
+        status = 'open';
+        notify();
+        if (everJoined) {
+          // We may have missed events while disconnected: resync everything.
+          qc.invalidateQueries();
+          emit('reconnect', null);
+        }
+        everJoined = true;
+        track();
+      } else {
+        joined = false;
+        status = 'offline';
+        notify();
       }
-    };
+    });
   };
 
   const reopen = () => {
     if (stopped) return;
-    if (retry) clearTimeout(retry);
-    retry = null;
-    es?.close();
-    status = 'connecting';
-    notify();
-    open();
+    const old = channel;
+    channel = null;
+    joined = false;
+    if (old) void supabase.removeChannel(old);
+    void open();
   };
-  const isStale = () => !es || es.readyState === EventSource.CLOSED || Date.now() - lastSeen > 40_000;
 
-  open();
+  void open();
+  // Phones freeze background apps and may drop the socket silently: rejoin when we come back.
   const onOnline = () => reopen();
   const onVisible = () => {
-    if (document.visibilityState === 'visible' && isStale()) reopen();
+    if (document.visibilityState === 'visible' && !joined) reopen();
   };
-  const watchdog = setInterval(() => {
-    if (document.visibilityState === 'visible' && Date.now() - lastSeen > 70_000) reopen();
-  }, 15_000);
   window.addEventListener('online', onOnline);
   window.addEventListener('pageshow', onVisible);
   document.addEventListener('visibilitychange', onVisible);
   return () => {
     stopped = true;
-    if (retry) clearTimeout(retry);
-    clearInterval(watchdog);
     window.removeEventListener('online', onOnline);
     window.removeEventListener('pageshow', onVisible);
     document.removeEventListener('visibilitychange', onVisible);
-    es?.close();
+    const old = channel;
+    channel = null;
+    joined = false;
+    if (old) void supabase.removeChannel(old);
     presence = [];
     notify();
   };

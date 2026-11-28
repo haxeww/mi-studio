@@ -1,4 +1,5 @@
-// Thin fetch wrapper: JSON in/out, CSRF header, per-tab client id, typed errors.
+// Thin fetch wrapper: JSON in/out, access token, CSRF header, per-tab client id, typed errors.
+import { accessToken } from './supabase.ts';
 
 /** Identifies this browser tab, so realtime echoes of our own changes can be skipped. */
 export const CLIENT_ID = (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)).slice(0, 36);
@@ -26,6 +27,8 @@ export function onUnauthorized(fn: Listener) {
 
 export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
   const headers: Record<string, string> = { 'x-mi-request': '1', 'x-mi-client': CLIENT_ID };
+  const token = await accessToken();
+  if (token) headers.authorization = `Bearer ${token}`;
   let body: BodyInit | undefined;
   if (init.body instanceof FormData) body = init.body;
   else if (init.body !== undefined) {
@@ -65,12 +68,14 @@ export const http = {
 };
 
 /** Upload with progress (fetch has no upload progress events). */
-export function upload<T>(path: string, form: FormData, onProgress?: (ratio: number) => void): Promise<T> {
+export async function upload<T>(path: string, form: FormData, onProgress?: (ratio: number) => void): Promise<T> {
+  const token = await accessToken();
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `/api${path}`);
     xhr.setRequestHeader('x-mi-request', '1');
     xhr.setRequestHeader('x-mi-client', CLIENT_ID);
+    if (token) xhr.setRequestHeader('authorization', `Bearer ${token}`);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onProgress?.(e.loaded / e.total);
     };

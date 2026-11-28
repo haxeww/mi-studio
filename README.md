@@ -16,78 +16,81 @@ The interface is in French.
 
 ## Stack
 
-Node.js 24 (native TypeScript), Hono, SQLite via `node:sqlite`, React 19, Vite, TanStack Query, Server-Sent Events. No native dependencies and no external services.
+- **API**: Hono on Cloudflare Workers (static assets for the SPA, the Worker only runs for `/api/*`).
+- **Data**: Supabase Postgres through the transaction pooler, with [postgres.js](https://github.com/porsager/postgres).
+- **Auth**: Supabase Auth. The browser signs in with supabase-js; the Worker verifies access tokens against the project's JWKS.
+- **Realtime**: Supabase Realtime, one private channel. The API broadcasts every change; presence and spreadsheet cursors go peer to peer.
+- **Files and backups**: private Supabase Storage buckets, always proxied by the API.
+- **Client**: React 19, Vite, TanStack Query, zod schemas shared with the server.
 
 ```
-server/   API, auth, realtime hub, PDF generation, backups
+server/   API (app.ts), Worker and Node entries, auth, Supabase clients, PDF generation, backups
 shared/   zod schemas, types and invoice math used by both sides
 web/      React app, service worker template, static assets
-deploy/   Docker Compose + Caddy setup and install script
+test/     end-to-end checks against a local Postgres and fake Supabase services
 scripts/  maintenance scripts (icon generation)
 ```
 
 ## Development
 
+Copy `.env.example` to `.env` and fill in the Supabase values (a separate development project is a good idea), then:
+
 ```bash
 npm install
-npm run dev        # API on :3000, Vite on :5173
+npm run dev          # API on :3000 (Node), Vite on :5173
+npm run dev:worker   # or: build, then run the real Worker locally with wrangler (reads .dev.vars)
 ```
 
 Open http://localhost:5173. The first visit shows a setup screen that creates the owner account.
 
-Production build:
+Migrations run automatically on the first request (`server/migrations.ts`, applied versions in `schema_migrations`).
+
+## Tests
 
 ```bash
-npm run build
-npm start          # serves the API and dist/ on :3000
+npm test               # ~50 API checks on PGlite + fake Auth/Storage/Realtime, no network
+npm run test:worker    # the built Worker in workerd (wrangler dev), same fakes
 ```
 
 ## Configuration
 
-Environment variables (see `.env.example`):
-
-| Variable | Description | Default |
+| Name | Where | |
 |---|---|---|
-| `PORT` | HTTP port | `3000` |
-| `DATA_DIR` | SQLite database, uploads and backups | `./data` |
-| `BACKUP_RETENTION` | Number of daily backups kept | `21` |
-| `TRUST_PROXY` | Set to `1` behind a reverse proxy | unset |
+| `SUPABASE_URL` | `wrangler.jsonc` vars | Project URL. Also baked into the client build and its CSP. |
+| `SUPABASE_PUBLISHABLE_KEY` | `wrangler.jsonc` vars | Public key used by the browser for Auth and Realtime. |
+| `DATABASE_URL` | secret | Pooler connection string, transaction mode (port 6543). |
+| `SUPABASE_SECRET_KEY` | secret | Server key: Auth admin API, Storage, Realtime broadcasts. |
+| `BACKUP_RETENTION` | vars (optional) | Daily backups kept, default `21`. |
+
+For local runs the same names go in `.env` (Node) or `.dev.vars` (wrangler).
 
 ## Deployment
 
-Any Ubuntu 22.04/24.04 host works, including the Oracle Cloud free tier. On the server:
+One-time Supabase setup:
+
+1. Authentication → Sign In / Providers: turn off **Allow new users to sign up**. Accounts are created from the app only.
+2. Realtime → Settings: turn off **Allow public access**, so only the private channel works.
+3. Settings → Data API: the app never uses it, so it can be disabled. Tables have RLS enabled with no policy either way.
+
+Then:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/haxeww/mi-studio/main/deploy/install.sh | bash
+npx wrangler login
+npx wrangler secret put DATABASE_URL
+npx wrangler secret put SUPABASE_SECRET_KEY
+npm run deploy
 ```
 
-The script installs Docker, opens ports 80 and 443, clones the repository and starts the app behind Caddy, which provisions TLS automatically. Without a domain, it uses `<ip>.sslip.io`. To use your own, point an A record at the server and run the command with `DOMAIN=studio.example.com`.
+The app is served at `https://mi-studio.<account>.workers.dev`. Open it right away and create the owner account: until then the setup screen is open to anyone who finds the address.
 
-- Update: `bash ~/mi-studio/deploy/update.sh`
-- Data lives in the `mi-data` Docker volume. Backups can also be downloaded from Settings.
-- On Oracle Cloud, also allow TCP 80 and 443 in the subnet's security list.
-
-HTTPS is required: the vault relies on Web Crypto, and installing the PWA needs a secure origin.
-
-### Self-hosting on Windows with Tailscale
-
-For a private setup on an always-on PC, reachable only from devices on your tailnet:
-
-1. Clone the repository, then `npm ci && npm run build`.
-2. Create `.env` with `PORT=3000`, `HOST=127.0.0.1` and `TRUST_PROXY=1`.
-3. Register `deploy/windows/start.ps1` as a scheduled task that runs at logon:
-   ```powershell
-   $action = New-ScheduledTaskAction -Execute powershell.exe -Argument '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\path\to\mi-studio\deploy\windows\start.ps1"'
-   Register-ScheduledTask -TaskName 'MI Studio' -Action $action -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME) -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0)
-   ```
-4. Enable MagicDNS and HTTPS certificates in the Tailscale admin console, then run `tailscale serve --bg 3000`. The app is served at `https://<machine>.<tailnet>.ts.net`.
-
-Server output goes to `data/server.log`.
+A Cron Trigger exports every table to JSON in the `backups` bucket each night (Settings → Sauvegardes lists and downloads them). Uploaded documents live in the `documents` bucket.
 
 ## Security
 
-- Passwords hashed with scrypt. Sessions are opaque tokens stored hashed, in `httpOnly` / `SameSite=Lax` cookies, with a 30-day sliding expiry.
-- CSRF protection via a custom header plus an Origin check. Login rate limiting, strict CSP and security headers.
+- Passwords are handled by Supabase Auth. Deactivating a member bans the account and deletes its sessions; revoked sessions stop working on the next request, not when their token expires.
+- Tokens travel as a Bearer header. A copy in a `SameSite=Strict` cookie scoped to `/api` authenticates plain GET navigations (images, previews, downloads) only.
+- CSRF protection via a custom header plus an Origin check. Strict CSP and security headers (`dist/_headers` for pages).
+- The browser never reads the database: RLS without policies and no grants for `anon`/`authenticated`. The Realtime channel is limited by RLS to active members.
 - Vault entries are encrypted in the browser. The passphrase never leaves the client and cannot be recovered if lost. The vault locks after 10 minutes of inactivity, or after one minute in the background on mobile.
 - Uploaded files are served to signed-in users only, under a sandboxing CSP.
 - The service worker caches the app shell only. API responses are never cached.
@@ -96,9 +99,9 @@ Server output goes to `data/server.log`.
 
 | Command | |
 |---|---|
+| `npm run deploy` | Build and deploy to Cloudflare |
 | `npm run typecheck` | TypeScript check |
-| `npm run backup` | Create a database snapshot |
-| `npm run user:create -- "Name" email password [owner\|member]` | Create a user or reset a password |
+| `npm test` / `npm run test:worker` | End-to-end checks |
 | `npm run icons` | Regenerate PWA icons in `web/public/icons` |
 
 ## License

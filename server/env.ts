@@ -1,19 +1,32 @@
-import path from 'node:path';
+// Runtime configuration. Workers hand bindings to every request; Node reads process.env once.
+// Either way `configure()` runs before the first request is served.
 
-const root = path.resolve(import.meta.dirname, '..');
-const dataDir = path.resolve(root, process.env.DATA_DIR ?? 'data');
+export interface Bindings {
+  DATABASE_URL: string;
+  SUPABASE_URL: string;
+  SUPABASE_PUBLISHABLE_KEY: string;
+  SUPABASE_SECRET_KEY: string;
+  BACKUP_RETENTION?: string;
+}
 
 export const env = {
-  root,
-  port: Number(process.env.PORT ?? 3000),
-  // Bind address. Use 127.0.0.1 when a local proxy (Caddy, tailscale serve) fronts the app.
-  host: process.env.HOST || undefined,
-  dataDir,
-  dbFile: path.join(dataDir, 'mi-design.db'),
-  uploadsDir: path.join(dataDir, 'uploads'),
-  backupsDir: path.join(dataDir, 'backups'),
-  distDir: path.join(root, 'dist'),
-  backupRetention: Math.max(3, Number(process.env.BACKUP_RETENTION ?? 21)),
-  trustProxy: process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true',
-  sessionDays: 30,
+  databaseUrl: '',
+  supabaseUrl: '',
+  publishableKey: '',
+  secretKey: '',
+  backupRetention: 21,
 };
+
+let configured = false;
+
+export function configure(b: Partial<Bindings>) {
+  if (configured) return;
+  const missing = (['DATABASE_URL', 'SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SECRET_KEY'] as const).filter((k) => !b[k]);
+  if (missing.length) throw new Error(`Missing configuration: ${missing.join(', ')}`);
+  env.databaseUrl = b.DATABASE_URL!;
+  env.supabaseUrl = b.SUPABASE_URL!.replace(/\/+$/, '');
+  env.publishableKey = b.SUPABASE_PUBLISHABLE_KEY!;
+  env.secretKey = b.SUPABASE_SECRET_KEY!;
+  env.backupRetention = Math.max(3, Number(b.BACKUP_RETENTION ?? 21) || 21);
+  configured = true;
+}

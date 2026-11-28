@@ -1,7 +1,8 @@
 // Activity journal ("who did what, when") + realtime change notification.
-import { get, run } from '../db.ts';
+import type { RealtimeChange } from '../../shared/types.ts';
+import { background, get, run } from '../db.ts';
 import type { Ctx } from './http.ts';
-import { broadcastChange } from './realtime.ts';
+import { broadcast } from './supabase.ts';
 import { nowISO } from './util.ts';
 
 export interface RecordOptions {
@@ -22,16 +23,16 @@ export interface RecordOptions {
 
 const COALESCE_MS = 15 * 60 * 1000;
 
-export function record(c: Ctx | null, o: RecordOptions) {
+export async function record(c: Ctx | null, o: RecordOptions) {
   const userId = c ? c.get('user')?.id ?? null : null;
   const origin = c ? c.get('clientId') : null;
   if (o.log !== false) {
     const now = nowISO();
     let merged = false;
     if (o.coalesce && o.id) {
-      const prev = get<{ id: number; created_at: string }>(
+      const prev = await get<{ id: number; created_at: string }>(
         `SELECT id, created_at FROM activity
-         WHERE user_id IS ? AND entity_type = ? AND entity_id = ? AND action = ?
+         WHERE user_id IS NOT DISTINCT FROM ? AND entity_type = ? AND entity_id = ? AND action = ?
          ORDER BY id DESC LIMIT 1`,
         userId,
         o.entity,
@@ -39,12 +40,12 @@ export function record(c: Ctx | null, o: RecordOptions) {
         o.action,
       );
       if (prev && Date.now() - Date.parse(prev.created_at) < COALESCE_MS) {
-        run('UPDATE activity SET created_at = ?, label = ? WHERE id = ?', now, o.label ?? null, prev.id);
+        await run('UPDATE activity SET created_at = ?, label = ? WHERE id = ?', now, o.label ?? null, prev.id);
         merged = true;
       }
     }
     if (!merged) {
-      run(
+      await run(
         `INSERT INTO activity (user_id, action, entity_type, entity_id, label, meta, client_id, project_id, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         userId,
@@ -59,5 +60,14 @@ export function record(c: Ctx | null, o: RecordOptions) {
       );
     }
   }
-  broadcastChange({ entity: o.entity, id: o.id, action: o.action, by: userId, origin, data: o.data });
+  notify({ entity: o.entity, id: o.id, action: o.action, by: userId, origin, data: o.data });
+}
+
+/** Tells every open tab about a change; delivered after the response is sent. */
+export function notify(change: RealtimeChange) {
+  // Broadcast payloads are capped (256 KB on the free plan): past that, listeners refetch.
+  if (change.data !== undefined && JSON.stringify(change.data).length > 200_000) {
+    change = { ...change, data: change.entity === 'sheet' ? { sheetId: change.id, meta: true } : undefined };
+  }
+  background(broadcast('change', change));
 }

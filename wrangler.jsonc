@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mi-studio",
+  "main": "server/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // The SPA is static; only the API runs the Worker. Unknown paths fall back to index.html.
+  "assets": {
+    "directory": "dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  // Daily backup at 02:30 UTC.
+  "triggers": { "crons": ["30 2 * * *"] },
+  // Public values (the publishable key is meant to ship to browsers; RLS keeps the data API shut).
+  // Secrets are set with `wrangler secret put DATABASE_URL` and `wrangler secret put SUPABASE_SECRET_KEY`.
+  "vars": {
+    "SUPABASE_URL": "https://lgakhlppeeexujsfghjq.supabase.co",
+    "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_pyNaCsHMiqS2-uc6c2VEIw_DlR0neVx"
+  },
+  "observability": { "enabled": true }
+}

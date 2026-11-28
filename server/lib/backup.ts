@@ -1,60 +1,70 @@
-// Consistent SQLite snapshots (VACUUM INTO) with rotation.
-import fs from 'node:fs';
-import path from 'node:path';
+// Logical backups: every table exported as JSON in one statement (one consistent snapshot),
+// stored in the private Storage bucket "backups", with rotation.
 import type { BackupInfo } from '../../shared/types.ts';
-import { db } from '../db.ts';
+import { get } from '../db.ts';
 import { env } from '../env.ts';
+import { migrations } from '../migrations.ts';
+import { storage } from './supabase.ts';
 
-const NAME_RE = /^mi-design-\d{8}-\d{6}(-manual)?\.db$/;
+const BUCKET = 'backups';
+const NAME_RE = /^mi-design-\d{8}-\d{6}(-manual)?\.json$/;
+const MANUAL_KEPT = 10;
+
+/** Parents before children, so a restore can insert in this order. */
+export const BACKUP_TABLES = [
+  'users',
+  'settings',
+  'counters',
+  'categories',
+  'clients',
+  'projects',
+  'project_web',
+  'invoices',
+  'invoice_items',
+  'payments',
+  'documents',
+  'notes',
+  'sheets',
+  'sheet_cells',
+  'events',
+  'vault_entries',
+  'activity',
+];
 
 export function isBackupName(name: string) {
   return NAME_RE.test(name);
 }
 
-export function listBackups(): BackupInfo[] {
-  if (!fs.existsSync(env.backupsDir)) return [];
-  return fs
-    .readdirSync(env.backupsDir)
-    .filter(isBackupName)
-    .map((name) => {
-      const st = fs.statSync(path.join(env.backupsDir, name));
-      return { name, size: st.size, created_at: st.mtime.toISOString() };
-    })
-    .sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+export async function listBackups(): Promise<BackupInfo[]> {
+  const files = await storage.list(BUCKET);
+  return files.filter((f) => isBackupName(f.name)).sort((a, b) => (a.name < b.name ? 1 : -1));
 }
 
-export function createBackup(manual = false): BackupInfo {
-  const d = new Date();
+function stamp(d: Date) {
   const p = (n: number) => String(n).padStart(2, '0');
-  const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-  const name = `mi-design-${stamp}${manual ? '-manual' : ''}.db`;
-  const target = path.join(env.backupsDir, name);
-  db.prepare('VACUUM INTO ?').run(target);
-  rotate();
-  const st = fs.statSync(target);
-  return { name, size: st.size, created_at: st.mtime.toISOString() };
+  return `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}-${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}`;
 }
 
-function rotate() {
-  const auto = listBackups().filter((b) => !b.name.includes('-manual'));
-  for (const b of auto.slice(env.backupRetention)) fs.rmSync(path.join(env.backupsDir, b.name), { force: true });
-  const manual = listBackups().filter((b) => b.name.includes('-manual'));
-  for (const b of manual.slice(10)) fs.rmSync(path.join(env.backupsDir, b.name), { force: true });
+export async function createBackup(manual = false): Promise<BackupInfo> {
+  const now = new Date();
+  // Postgres builds the JSON: the Worker only concatenates text (no parse, little CPU).
+  const tables = BACKUP_TABLES.map((t) => `'${t}', (SELECT COALESCE(json_agg(x), '[]'::json) FROM ${t} x)`).join(', ');
+  const { j } = (await get<{ j: string }>(`SELECT json_build_object(${tables})::text AS j`))!;
+  const body = `{"format":"mi-studio-backup","schema_version":${migrations.length},"created_at":"${now.toISOString()}","tables":${j}}`;
+  const name = `mi-design-${stamp(now)}${manual ? '-manual' : ''}.json`;
+  await storage.put(BUCKET, name, body, 'application/json');
+  await rotate();
+  return { name, size: new TextEncoder().encode(body).length, created_at: now.toISOString() };
 }
 
-/** Takes a snapshot at boot if the latest is older than 20 h, then checks hourly. */
-export function scheduleBackups() {
-  const tick = () => {
-    try {
-      const latest = listBackups().find((b) => !b.name.includes('-manual'));
-      if (!latest || Date.now() - Date.parse(latest.created_at) > 20 * 3600_000) {
-        const b = createBackup(false);
-        console.log(`[backup] ${b.name} (${Math.round(b.size / 1024)} KB)`);
-      }
-    } catch (err) {
-      console.error('[backup] failed', err);
-    }
-  };
-  tick();
-  setInterval(tick, 3600_000).unref();
+async function rotate() {
+  const all = await listBackups();
+  const auto = all.filter((b) => !b.name.includes('-manual')).slice(env.backupRetention);
+  const manual = all.filter((b) => b.name.includes('-manual')).slice(MANUAL_KEPT);
+  await storage.remove(BUCKET, [...auto, ...manual].map((b) => b.name));
+}
+
+export async function readBackup(name: string) {
+  if (!isBackupName(name)) return null;
+  return storage.get(BUCKET, name);
 }

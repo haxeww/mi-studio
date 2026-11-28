@@ -6,7 +6,7 @@ import type { User } from '../../shared/types.ts';
 export type AppEnv = {
   Variables: {
     user: User;
-    sessionId: string;
+    sessionId: string | null;
     clientId: string | null;
   };
 };

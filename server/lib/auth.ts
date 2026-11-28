@@ -1,103 +1,83 @@
-// Password hashing (scrypt), cookie sessions, and route guards.
-import { createHash, randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from 'node:crypto';
-import { getConnInfo } from '@hono/node-server/conninfo';
+// Supabase Auth access tokens, verified locally against the project's JWKS, and route guards.
+// The browser signs in with supabase-js and sends its access token as a Bearer header; plain
+// GET navigations (<img>, <iframe>, downloads) carry it in the `mi_at` cookie instead.
+import { createLocalJWKSet, decodeJwt, jwtVerify, type JSONWebKeySet, type JWTPayload } from 'jose';
 import type { MiddlewareHandler } from 'hono';
-import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { getCookie } from 'hono/cookie';
 import type { User } from '../../shared/types.ts';
-import { get, run } from '../db.ts';
+import { background, get, hasAuthSchema, run } from '../db.ts';
 import { env } from '../env.ts';
 import { forbidden, HttpError, type AppEnv, type Ctx } from './http.ts';
 import { bool, nowISO } from './util.ts';
 
-export const SESSION_COOKIE = 'mi_session';
-const SCRYPT = { N: 2 ** 15, r: 8, p: 1, keylen: 64 };
+export const TOKEN_COOKIE = 'mi_at';
 
-function scryptAsync(password: string, salt: Buffer, keylen: number, opts: ScryptOptions): Promise<Buffer> {
-  return new Promise((resolve, reject) =>
-    scrypt(password, salt, keylen, opts, (err, key) => (err ? reject(err) : resolve(key))),
-  );
+interface Jwks {
+  verify: ReturnType<typeof createLocalJWKSet>;
+  empty: boolean;
+  at: number;
 }
+let jwks: Jwks | null = null;
 
-export async function hashPassword(password: string): Promise<string> {
-  const salt = randomBytes(16);
-  const key = await scryptAsync(password.normalize('NFKC'), salt, SCRYPT.keylen, {
-    N: SCRYPT.N,
-    r: SCRYPT.r,
-    p: SCRYPT.p,
-    maxmem: 128 * 1024 * 1024,
-  });
-  return `scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$${salt.toString('base64')}$${key.toString('base64')}`;
-}
-
-export async function verifyPassword(password: string, stored: string): Promise<boolean> {
-  const [algo, n, r, p, saltB64, keyB64] = stored.split('$');
-  if (algo !== 'scrypt' || !saltB64 || !keyB64) return false;
-  const expected = Buffer.from(keyB64, 'base64');
-  const key = await scryptAsync(password.normalize('NFKC'), Buffer.from(saltB64, 'base64'), expected.length, {
-    N: Number(n),
-    r: Number(r),
-    p: Number(p),
-    maxmem: 128 * 1024 * 1024,
-  });
-  return key.length === expected.length && timingSafeEqual(key, expected);
-}
-
-/** Constant-time dummy check so unknown e-mails take as long as wrong passwords. */
-let dummyHash: string | null = null;
-export async function burnPasswordCheck(password: string) {
-  dummyHash ??= await hashPassword('dummy-password-for-timing');
-  await verifyPassword(password, dummyHash);
-}
-
-const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
-
-export function clientIp(c: Ctx): string | null {
-  if (env.trustProxy) {
-    const fwd = c.req.header('x-forwarded-for');
-    if (fwd) return fwd.split(',')[0].trim();
-    const real = c.req.header('x-real-ip');
-    if (real) return real;
+async function loadJwks(force = false): Promise<Jwks> {
+  if (jwks && !force && Date.now() - jwks.at < 3600_000) return jwks;
+  const res = await fetch(`${env.supabaseUrl}/auth/v1/.well-known/jwks.json`, { headers: { apikey: env.publishableKey } });
+  if (!res.ok) {
+    if (jwks) return jwks;
+    throw new Error(`JWKS fetch failed: ${res.status}`);
   }
+  const set = (await res.json()) as JSONWebKeySet;
+  jwks = { verify: createLocalJWKSet(set), empty: !set.keys?.length, at: Date.now() };
+  return jwks;
+}
+
+export interface TokenClaims {
+  sub: string;
+  sessionId: string | null;
+}
+
+const claimsOf = (p: JWTPayload): TokenClaims | null =>
+  typeof p.sub === 'string' && p.role === 'authenticated'
+    ? { sub: p.sub, sessionId: typeof p.session_id === 'string' ? p.session_id : null }
+    : null;
+
+export async function verifyAccessToken(token: string): Promise<TokenClaims | null> {
+  if (!token || token.length > 4096) return null;
+  let keys = await loadJwks();
+  if (!keys.empty) {
+    const opts = { issuer: `${env.supabaseUrl}/auth/v1`, audience: 'authenticated' };
+    try {
+      return claimsOf((await jwtVerify(token, keys.verify, opts)).payload);
+    } catch (err) {
+      // Signing keys were rotated since we cached them: refresh once.
+      if ((err as { code?: string }).code !== 'ERR_JWKS_NO_MATCHING_KEY' || Date.now() - keys.at < 60_000) return null;
+      keys = await loadJwks(true);
+      try {
+        return claimsOf((await jwtVerify(token, keys.verify, opts)).payload);
+      } catch {
+        return null;
+      }
+    }
+  }
+  // Projects still on a shared JWT secret publish no keys: ask Auth to validate the token.
+  const res = await fetch(`${env.supabaseUrl}/auth/v1/user`, {
+    headers: { apikey: env.publishableKey, authorization: `Bearer ${token}` },
+  });
+  await res.body?.cancel();
+  if (!res.ok) return null;
   try {
-    return getConnInfo(c).remote.address ?? null;
+    return claimsOf(decodeJwt(token));
   } catch {
     return null;
   }
 }
 
-export function isHttps(c: Ctx): boolean {
-  if (env.trustProxy && c.req.header('x-forwarded-proto') === 'https') return true;
-  return new URL(c.req.url).protocol === 'https:';
-}
-
-export function createSession(c: Ctx, userId: string) {
-  const token = randomBytes(32).toString('base64url');
-  const now = new Date();
-  const expires = new Date(now.getTime() + env.sessionDays * 86400_000);
-  run(
-    `INSERT INTO sessions (id, user_id, created_at, last_used_at, expires_at, ip, user_agent)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    sha256(token),
-    userId,
-    now.toISOString(),
-    now.toISOString(),
-    expires.toISOString(),
-    clientIp(c),
-    (c.req.header('user-agent') ?? '').slice(0, 300),
-  );
-  setCookie(c, SESSION_COOKIE, token, {
-    httpOnly: true,
-    sameSite: 'Lax',
-    secure: isHttps(c),
-    path: '/',
-    maxAge: env.sessionDays * 86400,
-  });
-}
-
-export function destroySession(c: Ctx) {
-  const token = getCookie(c, SESSION_COOKIE);
-  if (token) run('DELETE FROM sessions WHERE id = ?', sha256(token));
-  deleteCookie(c, SESSION_COOKIE, { path: '/' });
+export function readToken(c: Ctx): string | null {
+  const header = c.req.header('authorization');
+  if (header?.startsWith('Bearer ')) return header.slice(7).trim();
+  // The cookie only authenticates reads: writes always need the header (and the CSRF header).
+  if (c.req.method === 'GET' || c.req.method === 'HEAD') return getCookie(c, TOKEN_COOKIE) ?? null;
+  return null;
 }
 
 export function rowToUser(row: Record<string, unknown>): User {
@@ -115,41 +95,37 @@ export function rowToUser(row: Record<string, unknown>): User {
 
 export const USER_COLUMNS = 'id, email, name, role, color, active, created_at, last_seen_at';
 
-/** Resolves the session cookie; returns null when absent/expired. */
-export function resolveSession(c: Ctx): { user: User; sessionId: string } | null {
-  const token = getCookie(c, SESSION_COOKIE);
-  if (!token || token.length > 100) return null;
-  const id = sha256(token);
-  const row = get<Record<string, unknown>>(
-    `SELECT s.id AS sid, s.expires_at, s.last_used_at, u.id, u.email, u.name, u.role, u.color, u.active, u.created_at, u.last_seen_at
-     FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`,
-    id,
-  );
-  if (!row) return null;
-  if ((row.expires_at as string) < nowISO() || !bool(row.active)) {
-    run('DELETE FROM sessions WHERE id = ?', id);
-    return null;
+/** Resolves the request's token to an active user with a live session; null otherwise. */
+export async function resolveUser(c: Ctx): Promise<{ user: User; sessionId: string | null } | null> {
+  const token = readToken(c);
+  if (!token) return null;
+  const claims = await verifyAccessToken(token);
+  if (!claims) return null;
+  // A revoked session (sign-out elsewhere, password change, deactivation) stops working at once,
+  // not when its access token expires.
+  const row = hasAuthSchema
+    ? await get(
+        `SELECT ${USER_COLUMNS}, EXISTS (SELECT 1 FROM auth.sessions s WHERE s.id = ?::uuid AND s.user_id = ?::uuid) AS live
+         FROM users WHERE id = ?`,
+        claims.sessionId,
+        claims.sub,
+        claims.sub,
+      )
+    : await get(`SELECT ${USER_COLUMNS}, true AS live FROM users WHERE id = ?`, claims.sub);
+  if (!row || !bool(row.active) || !row.live) return null;
+  const lastSeen = row.last_seen_at as string | null;
+  if (!lastSeen || Date.now() - Date.parse(lastSeen) > 10 * 60_000) {
+    background(run('UPDATE users SET last_seen_at = ? WHERE id = ?', nowISO(), claims.sub));
   }
-  // Sliding expiration, written at most every 10 minutes.
-  if (Date.now() - Date.parse(row.last_used_at as string) > 10 * 60_000) {
-    const now = new Date();
-    run(
-      'UPDATE sessions SET last_used_at = ?, expires_at = ? WHERE id = ?',
-      now.toISOString(),
-      new Date(now.getTime() + env.sessionDays * 86400_000).toISOString(),
-      id,
-    );
-    run('UPDATE users SET last_seen_at = ? WHERE id = ?', now.toISOString(), row.id as string);
-  }
-  return { user: rowToUser(row), sessionId: id };
+  return { user: rowToUser(row), sessionId: claims.sessionId };
 }
 
 export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
-  const session = resolveSession(c);
-  if (!session) throw new HttpError(401, 'Session expirée, reconnectez-vous');
-  c.set('user', session.user);
-  c.set('sessionId', session.sessionId);
-  c.set('clientId', (c.req.header('x-mi-client') ?? c.req.query('client') ?? '').slice(0, 64) || null);
+  const resolved = await resolveUser(c);
+  if (!resolved) throw new HttpError(401, 'Session expirée, reconnectez-vous');
+  c.set('user', resolved.user);
+  c.set('sessionId', resolved.sessionId);
+  c.set('clientId', (c.req.header('x-mi-client') ?? '').slice(0, 64) || null);
   await next();
 };
 
@@ -157,34 +133,9 @@ export function requireOwner(c: Ctx) {
   if (c.get('user').role !== 'owner') throw forbidden('Réservé aux administrateurs du studio');
 }
 
-// Login throttling (in memory, per IP and per e-mail)
-const attempts = new Map<string, { count: number; first: number }>();
-const WINDOW = 15 * 60_000;
-const MAX_ATTEMPTS = 8;
-
-export function checkThrottle(keys: string[]) {
-  const now = Date.now();
-  for (const k of keys) {
-    const a = attempts.get(k);
-    if (a && now - a.first < WINDOW && a.count >= MAX_ATTEMPTS) {
-      const wait = Math.ceil((WINDOW - (now - a.first)) / 60_000);
-      throw new HttpError(429, `Trop de tentatives. Réessayez dans ${wait} min.`);
-    }
-  }
+/** Ends every Supabase session of a user (optionally keeping one). */
+export async function endSessions(userId: string, keep: string | null = null) {
+  if (!hasAuthSchema) return;
+  if (keep) await run('DELETE FROM auth.sessions WHERE user_id = ?::uuid AND id <> ?::uuid', userId, keep);
+  else await run('DELETE FROM auth.sessions WHERE user_id = ?::uuid', userId);
 }
-export function noteFailure(keys: string[]) {
-  const now = Date.now();
-  for (const k of keys) {
-    const a = attempts.get(k);
-    if (!a || now - a.first > WINDOW) attempts.set(k, { count: 1, first: now });
-    else a.count++;
-  }
-}
-export function clearFailures(keys: string[]) {
-  for (const k of keys) attempts.delete(k);
-}
-setInterval(() => {
-  const now = Date.now();
-  for (const [k, a] of attempts) if (now - a.first > WINDOW) attempts.delete(k);
-  run('DELETE FROM sessions WHERE expires_at < ?', nowISO());
-}, 10 * 60_000).unref();

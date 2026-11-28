@@ -179,7 +179,8 @@ function ProfileTab() {
                 <div className="grow" style={{ minWidth: 0 }}>
                   <div className="small medium truncate">{describeUA(s.user_agent)}</div>
                   <div className="tiny subtle truncate">
-                    {s.ip ?? 'IP inconnue'} · active {relative(s.last_used_at)} · expire le {dateTime(s.expires_at)}
+                    {s.ip ?? 'IP inconnue'} · active {relative(s.last_used_at)}
+                    {s.expires_at && <> · expire le {dateTime(s.expires_at)}</>}
                   </div>
                 </div>
                 {s.current ? (
@@ -588,7 +589,7 @@ function BackupsTab() {
   return (
     <Section
       title="Sauvegardes"
-      description="Une copie complète et cohérente de la base est réalisée automatiquement chaque jour. Les 21 dernières sont conservées."
+      description="Une copie complète et cohérente de la base est réalisée automatiquement chaque nuit. Les 21 dernières sont conservées."
       actions={
         <Button size="sm" icon={DatabaseBackup} loading={create.isPending} onClick={() => create.mutate(undefined)}>
           Sauvegarder maintenant
@@ -615,7 +616,7 @@ function BackupsTab() {
         </div>
       </div>
       <Callout tone="info">
-        Les fichiers envoyés (documents) sont stockés à part, dans le dossier <span className="mono">data/uploads</span> du serveur. Pour une sauvegarde hors site complète, copiez régulièrement tout le dossier <span className="mono">data</span>.
+        Chaque sauvegarde est un export JSON de toutes les tables. Les fichiers envoyés (documents) sont conservés à part, dans le stockage Supabase. Pour une copie hors ligne, téléchargez régulièrement la dernière sauvegarde.
       </Callout>
     </Section>
   );

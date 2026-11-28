@@ -1,35 +1,37 @@
-// Uploaded files live on disk under DATA_DIR/uploads, named by an opaque key.
-import fs from 'node:fs';
-import path from 'node:path';
-import { env } from '../env.ts';
+// Uploaded files live in the private Supabase Storage bucket "documents", named by an opaque key.
+// They are only ever served through the API, which checks the session and sets safe headers.
+import { storage } from './supabase.ts';
 import { newId } from './util.ts';
 
+const BUCKET = 'documents';
 const KEY_RE = /^[A-Za-z0-9_-]{16}$/;
 
-export async function storeFile(file: File): Promise<string> {
+export async function storeFile(file: File, mime: string): Promise<string> {
   const key = newId();
-  const buf = Buffer.from(await file.arrayBuffer());
-  await fs.promises.writeFile(path.join(env.uploadsDir, key), buf, { flag: 'wx' });
+  await storage.put(BUCKET, key, file, mime);
   return key;
 }
 
-export function filePath(key: string): string {
+/** The stored object as a response body, or null when it is missing. */
+export async function readFile(key: string): Promise<ReadableStream | null> {
   if (!KEY_RE.test(key)) throw new Error('Invalid file key');
-  return path.join(env.uploadsDir, key);
+  const res = await storage.get(BUCKET, key);
+  return res?.body ?? null;
 }
 
 export async function removeFile(key: string) {
+  if (!KEY_RE.test(key)) return;
   try {
-    await fs.promises.rm(filePath(key), { force: true });
-  } catch {
-    /* already gone */
+    await storage.remove(BUCKET, [key]);
+  } catch (err) {
+    console.error('[files] remove failed', err);
   }
 }
 
 export function sanitizeName(name: string): string {
   const cleaned = name
     .normalize('NFC')
-    .replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, ' ')
+    .replace(/[\u0000-\u001f\u007f<>:"/\|?*]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   return (cleaned || 'fichier').slice(0, 200);

@@ -421,7 +421,7 @@ export interface SessionInfo {
   id: string;
   created_at: string;
   last_used_at: string;
-  expires_at: string;
+  expires_at: string | null;
   ip: string | null;
   user_agent: string | null;
   current: boolean;

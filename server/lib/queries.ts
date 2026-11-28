@@ -331,8 +331,7 @@ export function mapActivity(r: Row): Activity {
   };
 }
 
-export function activityFor(where: string, params: (string | number)[], limit = 50): Activity[] {
-  return all(`SELECT * FROM activity WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT ${Number(limit)}`, ...params).map(
-    mapActivity,
-  );
+export async function activityFor(where: string, params: (string | number)[], limit = 50): Promise<Activity[]> {
+  const rows = await all(`SELECT * FROM activity WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT ${Number(limit)}`, ...params);
+  return rows.map(mapActivity);
 }

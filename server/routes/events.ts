@@ -7,13 +7,13 @@ import { newId, nowISO } from '../lib/util.ts';
 
 export const eventRoutes = router();
 
-const load = (id: string) => {
-  const row = get(`${EVENT_SELECT} WHERE e.id = ?`, id);
+const load = async (id: string) => {
+  const row = await get(`${EVENT_SELECT} WHERE e.id = ?`, id);
   return row ? mapEvent(row) : null;
 };
-const ctx = (e: { client_id: string | null; project_id: string | null }) => {
+const ctx = async (e: { client_id: string | null; project_id: string | null }) => {
   let clientId = e.client_id;
-  if (!clientId && e.project_id) clientId = get<{ client_id: string }>('SELECT client_id FROM projects WHERE id = ?', e.project_id)?.client_id ?? null;
+  if (!clientId && e.project_id) clientId = (await get<{ client_id: string }>('SELECT client_id FROM projects WHERE id = ?', e.project_id))?.client_id ?? null;
   return { clientId, projectId: e.project_id };
 };
 
@@ -22,14 +22,14 @@ eventRoutes.post('/', async (c) => {
   const id = newId();
   const now = nowISO();
   const user = c.get('user');
-  insert('events', { id, ...data, created_by: user.id, updated_by: user.id, created_at: now, updated_at: now });
-  const ev = load(id)!;
-  record(c, { action: 'created', entity: 'event', id, label: ev.title, meta: { date: ev.date }, ...ctx(ev) });
+  await insert('events', { id, ...data, created_by: user.id, updated_by: user.id, created_at: now, updated_at: now });
+  const ev = (await load(id))!;
+  await record(c, { action: 'created', entity: 'event', id, label: ev.title, meta: { date: ev.date }, ...await ctx(ev) });
   return c.json(ev, 201);
 });
 
-eventRoutes.get('/:id', (c) => {
-  const ev = load(c.req.param('id'));
+eventRoutes.get('/:id', async (c) => {
+  const ev = await load(c.req.param('id'));
   if (!ev) throw notFound('Événement');
   return c.json(ev);
 });
@@ -37,28 +37,28 @@ eventRoutes.get('/:id', (c) => {
 eventRoutes.patch('/:id', async (c) => {
   const id = c.req.param('id');
   const data = await body(c, eventPatchSchema);
-  const before = load(id);
+  const before = await load(id);
   if (!before) throw notFound('Événement');
-  update('events', id, { ...data, updated_by: c.get('user').id, updated_at: nowISO() });
-  const ev = load(id)!;
+  await update('events', id, { ...data, updated_by: c.get('user').id, updated_at: nowISO() });
+  const ev = (await load(id))!;
   const toggled = data.done !== undefined && data.done !== before.done && Object.keys(data).length === 1;
-  record(c, {
+  await record(c, {
     action: toggled ? (ev.done ? 'completed' : 'reopened') : 'updated',
     entity: 'event',
     id,
     label: ev.title,
     meta: { date: ev.date },
     coalesce: !toggled,
-    ...ctx(ev),
+    ...await ctx(ev),
   });
   return c.json(ev);
 });
 
-eventRoutes.delete('/:id', (c) => {
+eventRoutes.delete('/:id', async (c) => {
   const id = c.req.param('id');
-  const ev = load(id);
+  const ev = await load(id);
   if (!ev) throw notFound('Événement');
-  run('DELETE FROM events WHERE id = ?', id);
-  record(c, { action: 'deleted', entity: 'event', id, label: ev.title, ...ctx(ev) });
+  await run('DELETE FROM events WHERE id = ?', id);
+  await record(c, { action: 'deleted', entity: 'event', id, label: ev.title, ...await ctx(ev) });
   return c.json({ ok: true });
 });

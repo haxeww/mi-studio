@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from 'react';
 import type { AuthState, User } from '../../../shared/types.ts';
 import { http, onUnauthorized } from './api.ts';
+import { supabase } from './supabase.ts';
 import { lockVault } from './vault-store.ts';
 
 interface AuthContextValue {
@@ -23,7 +24,7 @@ export function AuthProvider({ user, children }: { user: User; children: ReactNo
   const logout = useCallback(async () => {
     lockVault();
     try {
-      await http.post('/auth/logout');
+      await supabase.auth.signOut({ scope: 'local' });
     } finally {
       qc.clear();
       qc.setQueryData<AuthState>(['auth'], { needsSetup: false, user: null });
@@ -34,6 +35,7 @@ export function AuthProvider({ user, children }: { user: User; children: ReactNo
     () =>
       onUnauthorized(() => {
         lockVault();
+        void supabase.auth.signOut({ scope: 'local' });
         qc.setQueryData<AuthState>(['auth'], { needsSetup: false, user: null });
       }),
     [qc],

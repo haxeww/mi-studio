@@ -26,8 +26,8 @@ import { clientDisplayName, newId, nowISO } from '../lib/util.ts';
 
 export const clientRoutes = router();
 
-clientRoutes.get('/', (c) => {
-  const rows = all(`${CLIENT_SELECT} ORDER BY c.created_at DESC`);
+clientRoutes.get('/', async (c) => {
+  const rows = await all(`${CLIENT_SELECT} ORDER BY c.created_at DESC`);
   return c.json(rows.map(mapClient));
 });
 
@@ -36,7 +36,7 @@ clientRoutes.post('/', async (c) => {
   const id = newId();
   const now = nowISO();
   const user = c.get('user');
-  insert('clients', {
+  await insert('clients', {
     id,
     ...data,
     first_contact_date: data.first_contact_date ?? now.slice(0, 10),
@@ -45,43 +45,43 @@ clientRoutes.post('/', async (c) => {
     created_at: now,
     updated_at: now,
   });
-  const client = mapClient(get(`${CLIENT_SELECT} WHERE c.id = ?`, id)!);
-  record(c, { action: 'created', entity: 'client', id, label: clientDisplayName(client), clientId: id });
+  const client = mapClient((await get(`${CLIENT_SELECT} WHERE c.id = ?`, id))!);
+  await record(c, { action: 'created', entity: 'client', id, label: clientDisplayName(client), clientId: id });
   return c.json(client, 201);
 });
 
-clientRoutes.get('/:id', (c) => {
+clientRoutes.get('/:id', async (c) => {
   const id = c.req.param('id');
-  const row = get(`${CLIENT_SELECT} WHERE c.id = ?`, id);
+  const row = await get(`${CLIENT_SELECT} WHERE c.id = ?`, id);
   if (!row) throw notFound('Client');
   const detail: ClientDetail = {
     client: mapClient(row),
-    projects: all(`${PROJECT_SELECT} WHERE p.client_id = ? ORDER BY p.created_at DESC`, id).map(mapProject),
-    invoices: all(`${INVOICE_SELECT} WHERE i.client_id = ? ORDER BY i.issue_date DESC, i.created_at DESC`, id).map((r) =>
+    projects: (await all(`${PROJECT_SELECT} WHERE p.client_id = ? ORDER BY p.created_at DESC`, id)).map(mapProject),
+    invoices: (await all(`${INVOICE_SELECT} WHERE i.client_id = ? ORDER BY i.issue_date DESC, i.created_at DESC`, id)).map((r) =>
       mapInvoice(r),
     ),
-    payments: all(`${PAYMENT_SELECT} WHERE i.client_id = ? ORDER BY pay.date DESC`, id).map(mapPayment),
-    documents: all(
+    payments: (await all(`${PAYMENT_SELECT} WHERE i.client_id = ? ORDER BY pay.date DESC`, id)).map(mapPayment),
+    documents: (await all(
       `${DOCUMENT_SELECT} WHERE d.client_id = ? OR d.project_id IN (SELECT id FROM projects WHERE client_id = ?) ORDER BY d.created_at DESC`,
       id,
       id,
-    ).map(mapDocument),
-    notes: all(
+    )).map(mapDocument),
+    notes: (await all(
       `${NOTE_SELECT} WHERE n.client_id = ? OR n.project_id IN (SELECT id FROM projects WHERE client_id = ?) ORDER BY n.pinned DESC, n.updated_at DESC`,
       id,
       id,
-    ).map(mapNoteSummary),
-    events: all(
+    )).map(mapNoteSummary),
+    events: (await all(
       `${EVENT_SELECT} WHERE e.client_id = ? OR e.project_id IN (SELECT id FROM projects WHERE client_id = ?) ORDER BY e.date DESC`,
       id,
       id,
-    ).map(mapEvent),
-    vault: all(
+    )).map(mapEvent),
+    vault: (await all(
       `${VAULT_SELECT} WHERE v.client_id = ? OR v.project_id IN (SELECT id FROM projects WHERE client_id = ?) ORDER BY v.name`,
       id,
       id,
-    ).map(vaultMeta),
-    activity: activityFor('client_id = ?', [id], 60),
+    )).map(vaultMeta),
+    activity: await activityFor('client_id = ?', [id], 60),
   };
   return c.json(detail);
 });
@@ -89,16 +89,16 @@ clientRoutes.get('/:id', (c) => {
 clientRoutes.patch('/:id', async (c) => {
   const id = c.req.param('id');
   const data = await body(c, clientPatchSchema);
-  const before = get(`SELECT * FROM clients WHERE id = ?`, id);
+  const before = await get(`SELECT * FROM clients WHERE id = ?`, id);
   if (!before) throw notFound('Client');
   const merged = { ...before, ...data };
   if (!merged.company && !merged.first_name && !merged.last_name) {
     throw new HttpError(422, 'Indiquez au moins un nom ou une entreprise', { last_name: 'Indiquez au moins un nom ou une entreprise' });
   }
-  update('clients', id, { ...data, updated_by: c.get('user').id, updated_at: nowISO() });
-  const client = mapClient(get(`${CLIENT_SELECT} WHERE c.id = ?`, id)!);
+  await update('clients', id, { ...data, updated_by: c.get('user').id, updated_at: nowISO() });
+  const client = mapClient((await get(`${CLIENT_SELECT} WHERE c.id = ?`, id))!);
   const changed = Object.keys(data).filter((k) => (before as Record<string, unknown>)[k] !== (data as Record<string, unknown>)[k]);
-  record(c, {
+  await record(c, {
     action: data.status && data.status !== before.status ? 'status' : 'updated',
     entity: 'client',
     id,
@@ -110,21 +110,21 @@ clientRoutes.patch('/:id', async (c) => {
   return c.json(client);
 });
 
-clientRoutes.delete('/:id', (c) => {
+clientRoutes.delete('/:id', async (c) => {
   const id = c.req.param('id');
-  const row = get(`SELECT * FROM clients WHERE id = ?`, id);
+  const row = await get(`SELECT * FROM clients WHERE id = ?`, id);
   if (!row) throw notFound('Client');
-  const { n } = get<{ n: number }>("SELECT COUNT(*) AS n FROM invoices WHERE client_id = ? AND status != 'draft'", id)!;
+  const { n } = (await get<{ n: number }>("SELECT COUNT(*) AS n FROM invoices WHERE client_id = ? AND status != 'draft'", id))!;
   if (n > 0) {
     throw new HttpError(
       409,
       `Ce client a ${n} facture${n > 1 ? 's' : ''} émise${n > 1 ? 's' : ''}, conservée${n > 1 ? 's' : ''} pour votre comptabilité. Passez-le en « Inactif » pour l'archiver.`,
     );
   }
-  tx(() => {
-    run("DELETE FROM invoices WHERE client_id = ? AND status = 'draft'", id);
-    run('DELETE FROM clients WHERE id = ?', id);
+  await tx(async () => {
+    await run("DELETE FROM invoices WHERE client_id = ? AND status = 'draft'", id);
+    await run('DELETE FROM clients WHERE id = ?', id);
   });
-  record(c, { action: 'deleted', entity: 'client', id, label: clientDisplayName(row) });
+  await record(c, { action: 'deleted', entity: 'client', id, label: clientDisplayName(row) });
   return c.json({ ok: true });
 });
