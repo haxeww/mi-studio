@@ -8,6 +8,8 @@ import type {
   InvoiceStatus,
   PaymentMethod,
   ProjectStatus,
+  QuoteDisplayStatus,
+  QuoteStatus,
   UserRole,
 } from './constants.ts';
 import type { CellFormat, NoteBlock, InvoicingSettings, StudioSettings } from './schemas.ts';
@@ -457,6 +459,7 @@ export interface ClientDetail {
   client: Client;
   projects: Project[];
   invoices: Invoice[];
+  quotes: Quote[];
   payments: Payment[];
   documents: DocumentFile[];
   notes: NoteSummary[];
@@ -469,6 +472,8 @@ export interface ProjectDetail {
   project: Project;
   client: Client;
   invoices: Invoice[];
+  quotes: Quote[];
+  time: TimeSummary;
   documents: DocumentFile[];
   notes: NoteSummary[];
   events: CalEvent[];
@@ -514,3 +519,65 @@ export type RealtimeChange = {
   origin: string | null;
   data?: unknown;
 };
+
+export interface Quote {
+  id: string;
+  number: string | null;
+  client_id: string;
+  project_id: string | null;
+  status: QuoteStatus;
+  display_status: QuoteDisplayStatus;
+  subject: string | null;
+  issue_date: string;
+  valid_until: string | null;
+  notes: string | null;
+  subtotal: number;
+  vat_total: number;
+  total: number;
+  sent_at: string | null;
+  decided_at: string | null;
+  invoice_id: string | null;
+  invoice_number: string | null;
+  client_snapshot: ClientSnapshot | null;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+  client_name?: string;
+  project_name?: string | null;
+  items?: InvoiceItem[];
+}
+
+export interface QuoteDetail {
+  quote: Quote;
+  client: Client;
+  project: Project | null;
+  activity: Activity[];
+}
+
+export interface TimeEntry {
+  id: string;
+  project_id: string;
+  project_name: string;
+  client_id: string;
+  client_name: string;
+  user_id: string | null;
+  date: string;
+  minutes: number;
+  description: string | null;
+  billable: boolean;
+  /** Set while the timer runs. */
+  started_at: string | null;
+  invoice_id: string | null;
+  invoice_number: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TimeSummary {
+  entries: TimeEntry[];
+  total_minutes: number;
+  billable_minutes: number;
+  /** Billable time not on an invoice yet. */
+  unbilled_minutes: number;
+}

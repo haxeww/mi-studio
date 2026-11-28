@@ -1,4 +1,4 @@
-// The invoice as a printable A4 document. Used by the editor preview, the invoice page and print view.
+// An invoice or a quote as a printable A4 document. Used by the editor preview, the detail pages and print view.
 import { PAYMENT_METHOD_LABEL, type PaymentMethod } from '../../../shared/constants.ts';
 import { computeTotals, lineHT } from '../../../shared/invoice.ts';
 import type { InvoicingSettings, StudioSettings } from '../../../shared/schemas.ts';
@@ -26,22 +26,26 @@ export function InvoiceDocument({
   studio,
   invoicing,
   previewNumber,
+  kind = 'invoice',
 }: {
   data: InvoiceDocData;
   client: ClientSnapshot | null;
   studio: StudioSettings;
   invoicing: InvoicingSettings;
   previewNumber?: string;
+  kind?: 'invoice' | 'quote';
 }) {
+  const quote = kind === 'quote';
   const totals = computeTotals(data.items);
   const remaining = totals.total - data.paid_total;
   const isDraft = data.status === 'draft';
   const studioAddress = [studio.address, [studio.postal_code, studio.city].filter(Boolean).join(' '), studio.country !== 'France' ? studio.country : null].filter(Boolean);
 
   return (
-    <article className="invoice-doc" aria-label="Aperçu de la facture">
+    <article className="invoice-doc" aria-label={quote ? 'Aperçu du devis' : 'Aperçu de la facture'}>
       {isDraft && <div className="invoice-watermark">Brouillon</div>}
       {data.status === 'cancelled' && <div className="invoice-watermark bad">Annulée</div>}
+      {quote && data.status === 'declined' && <div className="invoice-watermark bad">Refusé</div>}
       <header className="inv-head">
         <div>
           <div className="inv-brand">
@@ -58,12 +62,12 @@ export function InvoiceDocument({
           </div>
         </div>
         <div className="inv-title-block">
-          <div className="inv-title">Facture</div>
-          <div className="inv-number">{data.number ?? previewNumber ?? 'Numéro attribué à l’émission'}</div>
+          <div className="inv-title">{quote ? 'Devis' : 'Facture'}</div>
+          <div className="inv-number">{data.number ?? previewNumber ?? (quote ? 'Numéro attribué à la finalisation' : 'Numéro attribué à l’émission')}</div>
           <dl className="inv-dates">
-            <dt>Date d'émission</dt>
+            <dt>{quote ? 'Date' : "Date d'émission"}</dt>
             <dd>{date(data.issue_date, 'd MMMM yyyy')}</dd>
-            <dt>Échéance</dt>
+            <dt>{quote ? 'Valable jusqu’au' : 'Échéance'}</dt>
             <dd>{data.due_date ? date(data.due_date, 'd MMMM yyyy') : '—'}</dd>
           </dl>
         </div>
@@ -71,7 +75,7 @@ export function InvoiceDocument({
 
       <section className="inv-parties">
         <div>
-          <div className="inv-label">Facturé à</div>
+          <div className="inv-label">{quote ? 'Client' : 'Facturé à'}</div>
           {client ? (
             <div className="inv-client">
               <div className="strong">{client.name}</div>
@@ -144,7 +148,7 @@ export function InvoiceDocument({
           )}
           <dt className="grand">Total TTC</dt>
           <dd className="grand">{money(totals.total)}</dd>
-          {data.paid_total > 0 && (
+          {!quote && data.paid_total > 0 && (
             <>
               <dt>Déjà réglé</dt>
               <dd>− {money(data.paid_total)}</dd>
@@ -158,6 +162,15 @@ export function InvoiceDocument({
       <footer className="inv-foot">
         {totals.vat_total === 0 && invoicing.vat_exempt_mention && <p className="strong">{invoicing.vat_exempt_mention}</p>}
         {data.notes && <p className="pre">{data.notes}</p>}
+        {quote ? (
+          <div className="inv-pay">
+            <div>
+              <div className="inv-label">Bon pour accord</div>
+              <div className="faint">Date, signature et mention « Bon pour accord »</div>
+              <div className="inv-sign" />
+            </div>
+          </div>
+        ) : (
         <div className="inv-pay">
           <div>
             <div className="inv-label">Règlement</div>
@@ -174,7 +187,8 @@ export function InvoiceDocument({
             </div>
           )}
         </div>
-        {invoicing.late_penalty && <p className="inv-legal">{invoicing.late_penalty}</p>}
+        )}
+        {!quote && invoicing.late_penalty && <p className="inv-legal">{invoicing.late_penalty}</p>}
         <div className="inv-legal-line">
           {[studio.legal_name ?? studio.name, studio.siret ? `SIRET ${studio.siret}` : null, studio.vat_number ? `TVA ${studio.vat_number}` : null, studio.website]
             .filter(Boolean)

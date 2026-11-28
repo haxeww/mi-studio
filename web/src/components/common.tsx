@@ -1,5 +1,5 @@
 // Domain components shared across pages.
-import { AlertCircle, Ban, CheckCircle2, ChevronLeft, FileText, Menu as MenuIcon, Search, Send } from 'lucide-react';
+import { AlertCircle, Ban, CheckCircle2, ChevronLeft, Clock, FileText, Menu as MenuIcon, Search, Send, XCircle } from 'lucide-react';
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -7,8 +7,10 @@ import {
   INVOICE_STATUS_LABEL,
   PROJECT_STATUS_LABEL,
   PROJECT_STATUSES,
+  QUOTE_STATUS_LABEL,
   type ClientStatus,
   type InvoiceDisplayStatus,
+  type QuoteDisplayStatus,
   type ProjectStatus,
 } from '../../../shared/constants.ts';
 import type { Activity, Category, Client } from '../../../shared/types.ts';
@@ -155,6 +157,22 @@ export function ProjectStatusMenu({
 }
 
 // Invoice & client status
+export function QuoteStatusPill({ status }: { status: QuoteDisplayStatus }) {
+  const map = {
+    draft: { tone: 'neutral', icon: FileText },
+    sent: { tone: 'info', icon: Send },
+    accepted: { tone: 'ok', icon: CheckCircle2 },
+    declined: { tone: 'outline', icon: XCircle },
+    expired: { tone: 'warn', icon: Clock },
+  } as const;
+  const { tone, icon } = map[status];
+  return (
+    <Pill tone={tone} icon={icon}>
+      {QUOTE_STATUS_LABEL[status]}
+    </Pill>
+  );
+}
+
 export function InvoiceStatusPill({ status }: { status: InvoiceDisplayStatus }) {
   const map = {
     draft: { tone: 'neutral', icon: FileText },

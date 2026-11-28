@@ -607,6 +607,97 @@ await check('dunning: overdue list and recorded reminders', async () => {
   await fake.db.query('UPDATE invoices SET due_date = $1 WHERE id = $2', [today, ids.invoice]);
 });
 
+console.log('Quotes and time tracking');
+await check('quotes: draft, send numbers it, PDF, decline cannot be billed', async () => {
+  const d = await call('POST', '/quotes', { token: owner, body: { client_id: ids.client, project_id: ids.project, subject: 'Refonte', issue_date: today, items } });
+  expect(d, 201);
+  assert.equal(d.json.number, null);
+  assert.equal(d.json.total, 72000);
+  assert.ok(d.json.valid_until > today, 'default validity');
+  expect(await call('POST', '/quotes', { token: owner, body: { client_id: ids.client, issue_date: today, items: [] } }), 422);
+  const s = await call('POST', `/quotes/${d.json.id}/send`, { token: owner });
+  expect(s, 200);
+  assert.equal(s.json.number, `D-${year}-001`);
+  assert.equal(s.json.status, 'sent');
+  expect(await call('POST', `/quotes/${d.json.id}/send`, { token: owner }), 409);
+  expect(await call('DELETE', `/quotes/${d.json.id}`, { token: owner }), 409);
+  const pdf = await call('GET', `/quotes/${d.json.id}/pdf`, { token: owner });
+  assert.equal(pdf.headers.get('content-type'), 'application/pdf');
+  assert.match(pdf.headers.get('content-disposition') ?? '', /Devis-D-/);
+  expect(await call('POST', `/quotes/${d.json.id}/status`, { token: owner, body: { status: 'declined' } }), 200);
+  expect(await call('POST', `/quotes/${d.json.id}/convert`, { token: owner }), 409);
+  expect(await call('PATCH', `/quotes/${d.json.id}`, { token: owner, body: { client_id: ids.client, issue_date: today, items } }), 409);
+  ids.declinedQuote = d.json.id;
+});
+await check('quotes: accept and convert into a draft invoice once', async () => {
+  const d = await call('POST', '/quotes', { token: member, body: { client_id: ids.client, issue_date: today, items } });
+  await call('POST', `/quotes/${d.json.id}/send`, { token: member });
+  const conv = await call('POST', `/quotes/${d.json.id}/convert`, { token: member });
+  expect(conv, 201);
+  assert.equal(conv.json.quote.status, 'accepted');
+  assert.equal(conv.json.quote.invoice_id, conv.json.invoice_id);
+  const inv = await call('GET', `/invoices/${conv.json.invoice_id}`, { token: owner });
+  assert.equal(inv.json.invoice.status, 'draft');
+  assert.equal(inv.json.invoice.items.length, 2);
+  assert.equal(inv.json.invoice.total, 72000);
+  assert.match(inv.json.invoice.notes, /Suivant devis D-/);
+  expect(await call('POST', `/quotes/${d.json.id}/convert`, { token: member }), 409);
+  const dup = await call('POST', `/quotes/${d.json.id}/duplicate`, { token: member });
+  expect(dup, 201);
+  assert.equal(dup.json.status, 'draft');
+  expect(await call('DELETE', `/quotes/${dup.json.id}`, { token: member }), 200);
+  expect(await call('DELETE', `/invoices/${conv.json.invoice_id}`, { token: owner }), 200);
+  const client = await call('GET', `/clients/${ids.client}`, { token: owner });
+  assert.equal(client.json.quotes.length, 2);
+  assert.ok((await call('GET', '/quotes', { token: owner })).json.length >= 2);
+});
+await check('time: manual entries, one timer per person', async () => {
+  const m = await call('POST', '/time', { token: owner, body: { project_id: ids.project, date: today, minutes: 90, description: 'Maquettes' } });
+  expect(m, 201);
+  assert.equal(m.json.billable, true);
+  expect(await call('POST', '/time', { token: owner, body: { project_id: ids.project, date: today, minutes: 0 } }), 422);
+  expect(await call('POST', '/time', { token: owner, body: { project_id: 'missing', date: today, minutes: 10 } }), 422);
+  const t1 = await call('POST', '/time/start', { token: owner, body: { project_id: ids.project, description: 'Intégration' } });
+  expect(t1, 201);
+  assert.ok(t1.json.started_at);
+  assert.equal((await call('GET', '/time/running', { token: owner })).json.id, t1.json.id);
+  assert.equal((await call('GET', '/time/running', { token: member })).json, null);
+  // Pretend it ran for 30 minutes, then starting another timer stops it.
+  await fake.db.query("UPDATE time_entries SET started_at = to_char((now() - interval '30 minutes') AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') WHERE id = $1", [t1.json.id]);
+  const t2 = await call('POST', '/time/start', { token: owner, body: { project_id: ids.project } });
+  expect(t2, 201);
+  const first = (await call('GET', `/time?project=${ids.project}`, { token: owner })).json.find((e: { id: string }) => e.id === t1.json.id);
+  assert.equal(first.started_at, null);
+  assert.ok(first.minutes >= 29 && first.minutes <= 31, `minutes ${first.minutes}`);
+  const stop = await call('POST', '/time/stop', { token: owner });
+  expect(stop, 200);
+  assert.equal(stop.json.minutes, 1, 'at least one minute');
+  expect(await call('POST', '/time/stop', { token: owner }), 409);
+  const nb = await call('PATCH', `/time/${stop.json.id}`, { token: owner, body: { billable: false } });
+  assert.equal(nb.json.billable, false);
+  ids.timeManual = m.json.id;
+});
+await check('time: billing puts unbilled hours on a draft invoice', async () => {
+  const p = (await call('GET', `/projects/${ids.project}`, { token: owner })).json.time;
+  assert.equal(p.unbilled_minutes, 120);
+  const r = await call('POST', '/time/invoice', { token: owner, body: { project_id: ids.project, hourly_rate: 5000, detail: 'entries' } });
+  expect(r, 201);
+  assert.equal(r.json.minutes, 120);
+  const inv = (await call('GET', `/invoices/${r.json.invoice_id}`, { token: owner })).json.invoice;
+  assert.equal(inv.items.length, 2);
+  assert.equal(inv.total, 10000);
+  const after = (await call('GET', `/projects/${ids.project}`, { token: owner })).json.time;
+  assert.equal(after.unbilled_minutes, 0);
+  assert.equal(after.total_minutes, 121);
+  expect(await call('POST', '/time/invoice', { token: owner, body: { project_id: ids.project, hourly_rate: 5000, detail: 'total' } }), 409);
+  expect(await call('PATCH', `/time/${ids.timeManual}`, { token: owner, body: { minutes: 30 } }), 409);
+  expect(await call('PATCH', `/time/${ids.timeManual}`, { token: owner, body: { description: 'Maquettes v2' } }), 200);
+  expect(await call('DELETE', `/time/${ids.timeManual}`, { token: owner }), 409);
+  expect(await call('DELETE', `/invoices/${r.json.invoice_id}`, { token: owner }), 200);
+  // Deleting the draft frees the hours again.
+  assert.equal((await call('GET', `/projects/${ids.project}`, { token: owner })).json.time.unbilled_minutes, 120);
+});
+
 console.log('Backups and cleanup');
 await check('backups: export, list, download, rotation', async () => {
   const b = await call('POST', '/backups', { token: owner });

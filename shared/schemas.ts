@@ -170,6 +170,37 @@ export const invoiceSchema = z.object({
   items: z.array(invoiceItemSchema).min(1, 'Ajoutez au moins une ligne').max(200),
 });
 
+export const quoteSchema = z.object({
+  client_id: z.string({ error: 'Choisissez un client' }).min(1, 'Choisissez un client').max(64),
+  project_id: optId,
+  subject: optText(200),
+  issue_date: reqDate('La date du devis'),
+  valid_until: optDate,
+  notes: optText(5000),
+  items: z.array(invoiceItemSchema).min(1, 'Ajoutez au moins une ligne').max(200),
+});
+export const quoteStatusSchema = z.object({ status: z.enum(['draft', 'sent', 'accepted', 'declined']) });
+
+// Time tracking
+const minutesField = z.number({ error: 'Durée invalide' }).int().min(1, 'Durée invalide').max(24 * 60, '24 h maximum par saisie');
+const timeShape = {
+  project_id: z.string({ error: 'Choisissez un projet' }).min(1, 'Choisissez un projet').max(64),
+  date: reqDate('La date'),
+  minutes: minutesField,
+  description: optText(500),
+  billable: z.boolean(),
+};
+export const timeEntrySchema = z.object({ ...timeShape, billable: timeShape.billable.default(true) });
+export const timeEntryPatchSchema = z.object(timeShape).partial();
+export const timerStartSchema = z.object({ project_id: timeShape.project_id, description: optText(500) });
+export const timeInvoiceSchema = z.object({
+  project_id: timeShape.project_id,
+  /** Hourly rate in cents (HT). */
+  hourly_rate: z.number().int().min(0).max(100_000_00),
+  /** One line per entry, or a single line with the total. */
+  detail: z.enum(['entries', 'total']),
+});
+
 export const invoiceStatusSchema = z.object({
   status: z.enum(['sent', 'cancelled', 'draft']),
 });
@@ -365,11 +396,16 @@ export const invoicingSettingsSchema = z.object({
   late_penalty: optText(1000),
   footer: optText(1000),
   next_number: z.number().int().min(1).max(999999).optional(),
+  /** Default hourly rate in cents (HT), used when billing tracked time. */
+  hourly_rate: z.number().int().min(0).max(100_000_00).optional(),
+  quote_prefix: z.string().trim().max(12).regex(/^[A-Za-z0-9-]*$/, 'Lettres, chiffres et tirets uniquement').optional(),
+  quote_validity_days: z.number().int().min(1).max(365).optional(),
 });
 
 export type ClientInput = z.infer<typeof clientSchema>;
 export type ProjectInput = z.infer<typeof projectSchema>;
 export type InvoiceInput = z.infer<typeof invoiceSchema>;
+export type QuoteInput = z.infer<typeof quoteSchema>;
 export type EventInput = z.infer<typeof eventSchema>;
 export type StudioSettings = z.infer<typeof studioSettingsSchema>;
 export type InvoicingSettings = z.infer<typeof invoicingSettingsSchema>;

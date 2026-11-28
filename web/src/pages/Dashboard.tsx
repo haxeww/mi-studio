@@ -2,6 +2,7 @@ import {
   ArrowUpRight,
   CalendarPlus,
   FilePlus2,
+  FileSignature,
   FolderKanban,
   FolderPlus,
   Hourglass,
@@ -70,6 +71,7 @@ export default function Dashboard() {
             items={[
               { label: 'Client', icon: UserPlus, onSelect: () => create.newClient() },
               { label: 'Projet', icon: FolderPlus, onSelect: () => create.newProject() },
+              { label: 'Devis', icon: FileSignature, onSelect: () => create.newQuote() },
               { label: 'Facture', icon: FilePlus2, onSelect: () => create.newInvoice() },
               { label: 'Note', icon: StickyNote, onSelect: () => create.newNote() },
               { label: 'Événement', icon: CalendarPlus, onSelect: () => create.newEvent() },

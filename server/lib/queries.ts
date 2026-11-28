@@ -13,6 +13,9 @@ import type {
   NoteSummary,
   Payment,
   Project,
+  Quote,
+  TimeEntry,
+  TimeSummary,
   VaultEntry,
 } from '../../shared/types.ts';
 import { all, type Row } from '../db.ts';
@@ -338,4 +341,83 @@ export function mapActivity(r: Row): Activity {
 export async function activityFor(where: string, params: (string | number)[], limit = 50): Promise<Activity[]> {
   const rows = await all(`SELECT * FROM activity WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT ${Number(limit)}`, ...params);
   return rows.map(mapActivity);
+}
+
+// Quotes
+export const QUOTE_SELECT = `
+  SELECT q.*, ${clientNameSql('c')} AS client_name, p.name AS project_name, i.number AS invoice_number
+  FROM quotes q
+  JOIN clients c ON c.id = q.client_id
+  LEFT JOIN projects p ON p.id = q.project_id
+  LEFT JOIN invoices i ON i.id = q.invoice_id`;
+
+export function mapQuote(r: Row, today = todayISO()): Quote {
+  const status = r.status as Quote['status'];
+  const validUntil = s(r.valid_until);
+  return {
+    id: r.id as string,
+    number: s(r.number),
+    client_id: r.client_id as string,
+    project_id: s(r.project_id),
+    status,
+    display_status: status === 'sent' && validUntil && validUntil < today ? 'expired' : status,
+    subject: s(r.subject),
+    issue_date: r.issue_date as string,
+    valid_until: validUntil,
+    notes: s(r.notes),
+    subtotal: n(r.subtotal),
+    vat_total: n(r.vat_total),
+    total: n(r.total),
+    sent_at: s(r.sent_at),
+    decided_at: s(r.decided_at),
+    invoice_id: s(r.invoice_id),
+    invoice_number: s(r.invoice_number),
+    client_snapshot: parseJSON<ClientSnapshot | null>(r.client_snapshot, null),
+    created_by: s(r.created_by),
+    updated_by: s(r.updated_by),
+    created_at: r.created_at as string,
+    updated_at: r.updated_at as string,
+    client_name: (r.client_name as string) || 'Client sans nom',
+    project_name: s(r.project_name),
+  };
+}
+
+// Time tracking
+export const TIME_SELECT = `
+  SELECT t.*, p.name AS project_name, p.client_id, ${clientNameSql('c')} AS client_name, i.number AS invoice_number
+  FROM time_entries t
+  JOIN projects p ON p.id = t.project_id
+  JOIN clients c ON c.id = p.client_id
+  LEFT JOIN invoices i ON i.id = t.invoice_id`;
+
+export function mapTime(r: Row): TimeEntry {
+  return {
+    id: r.id as string,
+    project_id: r.project_id as string,
+    project_name: r.project_name as string,
+    client_id: r.client_id as string,
+    client_name: (r.client_name as string) || 'Client sans nom',
+    user_id: s(r.user_id),
+    date: r.date as string,
+    minutes: n(r.minutes),
+    description: s(r.description),
+    billable: bool(r.billable),
+    started_at: s(r.started_at),
+    invoice_id: s(r.invoice_id),
+    invoice_number: s(r.invoice_number),
+    created_at: r.created_at as string,
+    updated_at: r.updated_at as string,
+  };
+}
+
+export async function timeSummary(where: string, params: (string | number)[]): Promise<TimeSummary> {
+  const entries = (await all(`${TIME_SELECT} WHERE ${where} ORDER BY t.date DESC, t.created_at DESC`, ...params)).map(mapTime);
+  const done = entries.filter((e) => !e.started_at);
+  const sum = (list: TimeEntry[]) => list.reduce((m, e) => m + e.minutes, 0);
+  return {
+    entries,
+    total_minutes: sum(done),
+    billable_minutes: sum(done.filter((e) => e.billable)),
+    unbilled_minutes: sum(done.filter((e) => e.billable && !e.invoice_id)),
+  };
 }

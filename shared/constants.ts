@@ -23,6 +23,18 @@ export const INVOICE_STATUS_LABEL: Record<InvoiceDisplayStatus, string> = {
   cancelled: 'Annulée',
 };
 
+export const QUOTE_STATUSES = ['draft', 'sent', 'accepted', 'declined'] as const;
+export type QuoteStatus = (typeof QUOTE_STATUSES)[number];
+/** "expired" is derived: sent, past its validity date, not decided. */
+export type QuoteDisplayStatus = QuoteStatus | 'expired';
+export const QUOTE_STATUS_LABEL: Record<QuoteDisplayStatus, string> = {
+  draft: 'Brouillon',
+  sent: 'Envoyé',
+  accepted: 'Accepté',
+  declined: 'Refusé',
+  expired: 'Expiré',
+};
+
 export const PAYMENT_METHODS = ['transfer', 'card', 'cash', 'check', 'paypal', 'wero', 'other'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {

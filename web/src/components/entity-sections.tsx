@@ -1,10 +1,10 @@
 // Sections reused by the client and project hubs.
 import { ExternalLink, Globe, KeyRound, NotebookPen, Plus } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
-import type { CalEvent, Invoice, NoteSummary, Project, VaultEntry } from '../../../shared/types.ts';
+import type { CalEvent, Invoice, NoteSummary, Project, Quote, VaultEntry } from '../../../shared/types.ts';
 import { date, dateShort, daysUntil, domainOf, externalUrl, money, relative } from '../lib/format.ts';
 import { useCategories } from '../lib/queries.ts';
-import { Amount, CategoryTag, DueDate, InvoiceStatusPill, ProjectStatusLabel, UserAvatar } from './common.tsx';
+import { Amount, CategoryTag, DueDate, InvoiceStatusPill, ProjectStatusLabel, QuoteStatusPill, UserAvatar } from './common.tsx';
 import { Button } from './ui/button.tsx';
 import { EmptyState, Pill } from './ui/display.tsx';
 import { EVENT_TYPE_LABEL } from '../../../shared/constants.ts';
@@ -247,5 +247,42 @@ export function EventsList({ events }: { events: CalEvent[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+export function QuotesTable({ quotes }: { quotes: Quote[] }) {
+  const navigate = useNavigate();
+  return (
+    <div className="table-wrap">
+      <table className="table inset">
+        <thead>
+          <tr>
+            <th>Devis</th>
+            <th className="hide-sm">Date</th>
+            <th>Statut</th>
+            <th className="num">Montant HT</th>
+          </tr>
+        </thead>
+        <tbody>
+          {quotes.map((q) => (
+            <tr key={q.id} className="clickable" onClick={() => navigate(`/quotes/${q.id}`)}>
+              <td>
+                <div className="cell-main mono">{q.number ?? 'Brouillon'}</div>
+                <div className="cell-sub truncate" style={{ maxWidth: 260 }}>
+                  {q.subject ?? q.project_name ?? '—'}
+                </div>
+              </td>
+              <td className="hide-sm muted small">{dateShort(q.issue_date)}</td>
+              <td>
+                <QuoteStatusPill status={q.display_status} />
+              </td>
+              <td className="num">
+                <Amount cents={q.subtotal} muted={q.status === 'declined'} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

@@ -33,7 +33,12 @@ const COL = {
   total: M + W - 10,
 };
 
-export function invoicePdf(inv: Invoice, client: ClientSnapshot, studio: StudioSettings, invoicing: InvoicingSettings): Buffer {
+export type PdfKind = 'invoice' | 'quote';
+
+/** Quotes reuse the invoice layout: due_date carries the validity date, no payments. */
+export function invoicePdf(inv: Invoice, client: ClientSnapshot, studio: StudioSettings, invoicing: InvoicingSettings, kind: PdfKind = 'invoice'): Buffer {
+  const quote = kind === 'quote';
+  const noun = quote ? 'Devis' : 'Facture';
   const items = inv.items ?? [];
   const totals = computeTotals(items);
   const pages: Page[] = [];
@@ -45,8 +50,11 @@ export function invoicePdf(inv: Invoice, client: ClientSnapshot, studio: StudioS
     s ? page.text(s, x, top, { size, font, color, align, spacing }) : undefined;
   const label = (s: string, x: number, top: number, align: 'left' | 'right' = 'left') => txt(s.toUpperCase(), x, top, 7, 'bold', MUTE, align, 0.7);
 
-  if (inv.status === 'draft') page.watermark('BROUILLON', hex('#f0edff'));
-  if (inv.status === 'cancelled') page.watermark('ANNULÉE', hex('#fbe7e8'));
+  const stamp = (p: Page) => {
+    if (inv.status === 'draft') p.watermark('BROUILLON', hex('#f0edff'));
+    if (inv.status === 'cancelled') p.watermark(quote ? 'REFUSÉ' : 'ANNULÉE', hex('#fbe7e8'));
+  };
+  stamp(page);
 
   // Header: studio (left) · invoice number and dates (right)
   const brand = studio.name || 'MI Design';
@@ -67,11 +75,11 @@ export function invoicePdf(inv: Invoice, client: ClientSnapshot, studio: StudioS
   }
 
   const right = M + W;
-  txt('FACTURE', right, y + 2, 8.5, 'bold', ACCENT, 'right', 1.6);
+  txt(noun.toUpperCase(), right, y + 2, 8.5, 'bold', ACCENT, 'right', 1.6);
   txt(inv.number ?? 'Numéro attribué à l’émission', right, y + 16, inv.number ? 15 : 10, 'bold', inv.number ? INK : MUTE, 'right');
   const dateRows: [string, string][] = [
     ["Date d'émission", longDate(inv.issue_date)],
-    ['Échéance', inv.due_date ? longDate(inv.due_date) : '—'],
+    [quote ? "Valable jusqu'au" : 'Échéance', inv.due_date ? longDate(inv.due_date) : '—'],
   ];
   let dy = y + 40;
   for (const [k, v] of dateRows) {
@@ -128,10 +136,9 @@ export function invoicePdf(inv: Invoice, client: ClientSnapshot, studio: StudioS
   const newPage = () => {
     page = new Page();
     pages.push(page);
-    if (inv.status === 'draft') page.watermark('BROUILLON', hex('#f0edff'));
-    if (inv.status === 'cancelled') page.watermark('ANNULÉE', hex('#fbe7e8'));
+    stamp(page);
     y = M;
-    txt(`${brand} · Facture ${inv.number ?? '(brouillon)'} · suite`, M, y, 8.5, 'regular', MUTE);
+    txt(`${brand} · ${noun} ${inv.number ?? '(brouillon)'} · suite`, M, y, 8.5, 'regular', MUTE);
     y += 22;
   };
   tableHead();
@@ -161,7 +168,7 @@ export function invoicePdf(inv: Invoice, client: ClientSnapshot, studio: StudioS
   if (vatLines.length) vatLines.forEach((l) => rows.push({ k: `TVA ${pct(l.rate)}`, v: money(l.amount) }));
   else rows.push({ k: 'TVA', v: money(0) });
   rows.push({ k: 'Total TTC', v: money(totals.total), grand: true });
-  if (inv.paid_total > 0) {
+  if (!quote && inv.paid_total > 0) {
     rows.push({ k: 'Déjà réglé', v: `− ${money(inv.paid_total)}` });
     rows.push({ k: 'Reste à payer', v: money(Math.max(0, totals.total - inv.paid_total)), strong: true });
   }
@@ -196,13 +203,27 @@ export function invoicePdf(inv: Invoice, client: ClientSnapshot, studio: StudioS
   if (totals.vat_total === 0 && invoicing.vat_exempt_mention) para(invoicing.vat_exempt_mention, 8.5, 'bold', INK);
   if (inv.notes) para(inv.notes, 8.5, 'regular', MUTE);
 
+  if (quote) {
+    // Acceptance box: date, signature and the handwritten "bon pour accord".
+    const boxH = 78;
+    blocks.push({
+      h: boxH + 10,
+      draw: (top) => {
+        page.rect(M, top, W, boxH, SOFT, 6);
+        label('Bon pour accord', M + 14, top + 11);
+        txt('Date, signature et mention « Bon pour accord »', M + 14, top + 24, 8.5, 'regular', MUTE);
+        label('Validité', M + W / 2 + 6, top + 11);
+        txt(inv.due_date ? `Offre valable jusqu'au ${longDate(inv.due_date)}` : 'Offre valable 30 jours', M + W / 2 + 6, top + 24, 9, 'regular', INK);
+      },
+    });
+  }
   // Payment box
   const method = inv.payment_method ? PAYMENT_METHOD_LABEL[inv.payment_method] : 'Virement bancaire';
   const payText = `${method}${inv.due_date ? ` avant le ${longDate(inv.due_date)}` : ''}`;
   const bank = [studio.iban ? `IBAN ${studio.iban}` : null, studio.bic ? `BIC ${studio.bic}` : null].filter((l): l is string => !!l);
   const payLines = wrap(payText, 'regular', 9, W / 2 - 30);
   const boxH = 22 + Math.max(payLines.length, bank.length) * 12.5 + 12;
-  blocks.push({
+  if (!quote) blocks.push({
     h: boxH + 10,
     draw: (top) => {
       page.rect(M, top, W, boxH, SOFT, 6);
@@ -214,7 +235,7 @@ export function invoicePdf(inv: Invoice, client: ClientSnapshot, studio: StudioS
       }
     },
   });
-  if (invoicing.late_penalty) para(invoicing.late_penalty, 7, 'regular', MUTE, 8);
+  if (!quote && invoicing.late_penalty) para(invoicing.late_penalty, 7, 'regular', MUTE, 8);
   const legal = [studio.legal_name ?? studio.name, studio.siret ? `SIRET ${studio.siret}` : null, studio.vat_number ? `TVA ${studio.vat_number}` : null, studio.website]
     .filter(Boolean)
     .join(' · ');
@@ -244,12 +265,13 @@ export function invoicePdf(inv: Invoice, client: ClientSnapshot, studio: StudioS
   }
 
   return buildPdf(pages, {
-    title: `Facture ${inv.number ?? 'brouillon'} · ${client.name}`,
+    title: `${noun} ${inv.number ?? 'brouillon'} · ${client.name}`,
     author: studio.legal_name ?? studio.name,
   });
 }
 
-export function invoiceFileName(inv: Pick<Invoice, 'number' | 'issue_date'>, clientName: string) {
+export function invoiceFileName(inv: Pick<Invoice, 'number' | 'issue_date'>, clientName: string, kind: PdfKind = 'invoice') {
+  const noun = kind === 'quote' ? 'Devis' : 'Facture';
   const safe = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
-  return inv.number ? `Facture-${safe(inv.number)}-${safe(clientName).slice(0, 40)}.pdf` : `Brouillon-facture-${safe(clientName).slice(0, 40)}.pdf`;
+  return inv.number ? `${noun}-${safe(inv.number)}-${safe(clientName).slice(0, 40)}.pdf` : `Brouillon-${noun.toLowerCase()}-${safe(clientName).slice(0, 40)}.pdf`;
 }

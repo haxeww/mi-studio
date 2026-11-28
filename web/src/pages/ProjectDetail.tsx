@@ -3,6 +3,7 @@ import {
   Copy,
   ExternalLink,
   FilePlus2,
+  FileSignature,
   FolderKanban,
   Globe,
   KeyRound,
@@ -30,7 +31,8 @@ import {
 } from '../components/common.tsx';
 import { useCreate } from '../components/create.tsx';
 import { DocumentRows, UploadDialog } from '../components/documents.tsx';
-import { EventsList, InvoicesTable, NotesList, VaultMetaList } from '../components/entity-sections.tsx';
+import { EventsList, InvoicesTable, NotesList, QuotesTable, VaultMetaList } from '../components/entity-sections.tsx';
+import { formatMinutes, ProjectTime } from '../components/time.tsx';
 import { usePresenceLabel } from '../components/layout/AppShell.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { DetailSkeleton, EmptyState, Pill, Tabs } from '../components/ui/display.tsx';
@@ -39,7 +41,7 @@ import { http } from '../lib/api.ts';
 import { clientName, date, daysUntil, domainOf, externalUrl, money, relative } from '../lib/format.ts';
 import { useAction, useProject } from '../lib/queries.ts';
 
-type Tab = 'overview' | 'web' | 'files' | 'invoices' | 'notes' | 'access' | 'activity';
+type Tab = 'overview' | 'web' | 'time' | 'files' | 'quotes' | 'invoices' | 'notes' | 'access' | 'activity';
 
 function Planning({ start, due, delivered }: { start: string | null; due: string | null; delivered: string | null }) {
   if (!start || !due) return null;
@@ -127,6 +129,7 @@ export default function ProjectDetail() {
                   </button>
                 )}
                 items={[
+                  { label: 'Faire un devis', icon: FileSignature, onSelect: () => create.newQuote({ client_id: p.client_id, project_id: p.id }) },
                   { label: 'Facturer ce projet', icon: FilePlus2, onSelect: () => create.newInvoice({ client_id: p.client_id, project_id: p.id }) },
                   { label: 'Nouvelle note', icon: StickyNote, onSelect: () => create.newNote({ project_id: p.id, client_id: p.client_id, title: p.name }) },
                   { label: 'Planifier un événement', icon: CalendarPlus, onSelect: () => create.newEvent({ project_id: p.id, client_id: p.client_id }) },
@@ -176,6 +179,9 @@ export default function ProjectDetail() {
                   </div>
                 </div>
                 <div className="hero-actions">
+                  <Button size="sm" icon={FileSignature} onClick={() => create.newQuote({ client_id: p.client_id, project_id: p.id })} className="hide-sm">
+                    Devis
+                  </Button>
                   <Button size="sm" variant="primary" icon={FilePlus2} onClick={() => create.newInvoice({ client_id: p.client_id, project_id: p.id })}>
                     Facturer
                   </Button>
@@ -190,7 +196,9 @@ export default function ProjectDetail() {
                     items={[
                       { value: 'overview', label: 'Aperçu' },
                       { value: 'web', label: 'Site & domaine', hidden: !p.is_web },
+                      { value: 'time', label: data.time.total_minutes ? `Temps · ${formatMinutes(data.time.total_minutes)}` : 'Temps' },
                       { value: 'files', label: 'Fichiers', count: data.documents.length },
+                      { value: 'quotes', label: 'Devis', count: data.quotes.length, hidden: !data.quotes.length },
                       { value: 'invoices', label: 'Factures', count: data.invoices.length },
                       { value: 'notes', label: 'Notes', count: data.notes.length },
                       { value: 'access', label: 'Accès', count: data.vault.length },
@@ -340,6 +348,14 @@ export default function ProjectDetail() {
                         ) : (
                           <EmptyState compact icon={Upload} title="Aucun fichier" />
                         )}
+                      </div>
+                    )}
+
+                    {tab === 'time' && <ProjectTime projectId={p.id} time={data.time} price={p.price} />}
+
+                    {tab === 'quotes' && (
+                      <div className="card">
+                        <QuotesTable quotes={data.quotes} />
                       </div>
                     )}
 

@@ -408,6 +408,9 @@ function InvoicingTab({ settings }: { settings: Settings }) {
     late_penalty: inv.late_penalty ?? '',
     footer: inv.footer ?? '',
     next_number: String(inv.next_number),
+    hourly_rate: inv.hourly_rate ?? null,
+    quote_prefix: inv.quote_prefix ?? 'D',
+    quote_validity_days: String(inv.quote_validity_days ?? 30),
   });
   const save = useAction((d: unknown) => http.put('/settings/invoicing', d), { success: 'Paramètres de facturation enregistrés', onError: f.applyServerErrors, silentFieldErrors: true });
   const submit = (e: FormEvent) => {
@@ -420,6 +423,9 @@ function InvoicingTab({ settings }: { settings: Settings }) {
       late_penalty: f.values.late_penalty,
       footer: f.values.footer,
       next_number: Number(f.values.next_number) !== inv.next_number ? Number(f.values.next_number) : undefined,
+      hourly_rate: f.values.hourly_rate ?? undefined,
+      quote_prefix: f.values.quote_prefix,
+      quote_validity_days: Number(f.values.quote_validity_days) || 30,
     };
     const d = f.validate(invoicingSettingsSchema, payload);
     if (d) save.mutate(d);
@@ -444,6 +450,17 @@ function InvoicingTab({ settings }: { settings: Settings }) {
           </Field>
           <Field label="Mention si TVA à 0 %" className="span-2" htmlFor="iv-mention">
             <Input id="iv-mention" value={f.values.vat_exempt_mention} onChange={(v) => f.set('vat_exempt_mention', v)} disabled={!isOwner} />
+          </Field>
+        </div>
+        <div className="form-grid cols-3">
+          <Field label="Préfixe des devis" error={f.errors.quote_prefix} hint={`Prochain devis : ${f.values.quote_prefix ? `${f.values.quote_prefix}-` : ''}${inv.year}-…`} htmlFor="iv-qprefix">
+            <Input id="iv-qprefix" value={f.values.quote_prefix} onChange={(v) => f.set('quote_prefix', v)} disabled={!isOwner} className="mono" />
+          </Field>
+          <Field label="Validité des devis (jours)" error={f.errors.quote_validity_days} htmlFor="iv-qdays">
+            <Input id="iv-qdays" value={f.values.quote_validity_days} onChange={(v) => f.set('quote_validity_days', v.replace(/\D/g, ''))} disabled={!isOwner} inputMode="numeric" />
+          </Field>
+          <Field label="Taux horaire HT" optional error={f.errors.hourly_rate} hint="Pour facturer le temps passé" htmlFor="iv-rate">
+            <MoneyInput id="iv-rate" value={f.values.hourly_rate} onChange={(v) => f.set('hourly_rate', v)} disabled={!isOwner} />
           </Field>
         </div>
         <Field label="Pénalités de retard (mention légale)" htmlFor="iv-pen">

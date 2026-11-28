@@ -53,7 +53,7 @@ async function takeNextNumber(year: number): Promise<string> {
   throw new HttpError(500, 'Impossible de générer un numéro de facture');
 }
 
-async function snapshotClient(clientId: string): Promise<ClientSnapshot> {
+export async function snapshotClient(clientId: string): Promise<ClientSnapshot> {
   const c = (await get<Record<string, string | null>>('SELECT * FROM clients WHERE id = ?', clientId))!;
   const contact = [c.first_name, c.last_name].filter(Boolean).join(' ') || null;
   return {
@@ -69,7 +69,7 @@ async function snapshotClient(clientId: string): Promise<ClientSnapshot> {
   };
 }
 
-async function writeItems(invoiceId: string, items: InvoiceInput['items']) {
+export async function writeItems(invoiceId: string, items: InvoiceInput['items']) {
   await run('DELETE FROM invoice_items WHERE invoice_id = ?', invoiceId);
   if (items.length) {
     const rows = items.map((it, i) => ({
@@ -113,7 +113,7 @@ async function syncPayments(invoiceId: string) {
   return { before: inv.status, after: status };
 }
 
-async function loadInvoice(id: string) {
+export async function loadInvoice(id: string) {
   const row = await get(`${INVOICE_SELECT} WHERE i.id = ?`, id);
   if (!row) return null;
   const inv = mapInvoice(row);
@@ -125,7 +125,7 @@ async function loadInvoice(id: string) {
   return inv;
 }
 
-async function assertRefs(data: { client_id: string; project_id?: string | null }) {
+export async function assertRefs(data: { client_id: string; project_id?: string | null }) {
   if (!(await get('SELECT 1 FROM clients WHERE id = ?', data.client_id))) {
     throw new HttpError(422, 'Client introuvable', { client_id: 'Client introuvable' });
   }
@@ -169,8 +169,32 @@ async function issue(id: string) {
   return number;
 }
 
-const ctxIds = (inv: { client_id: string; project_id: string | null }) => ({ clientId: inv.client_id, projectId: inv.project_id });
-const labelOf = (inv: { number: string | null; client_name?: string }) =>
+/** Creates a draft invoice (used by quote conversion and time billing). */
+export async function createDraftInvoice(
+  userId: string,
+  data: { client_id: string; project_id: string | null; subject: string | null; notes: string | null; items: InvoiceInput['items'] },
+): Promise<string> {
+  const id = newId();
+  const now = nowISO();
+  const terms = (await getSetting<InvoicingSettings>('invoicing'))?.payment_terms_days ?? 30;
+  const { items, ...fields } = data;
+  await insert('invoices', {
+    id,
+    ...fields,
+    issue_date: todayISO(),
+    due_date: addDaysISO(todayISO(), terms),
+    status: 'draft',
+    created_by: userId,
+    updated_by: userId,
+    created_at: now,
+    updated_at: now,
+  });
+  await writeItems(id, items);
+  return id;
+}
+
+export const ctxIds = (inv: { client_id: string; project_id: string | null }) => ({ clientId: inv.client_id, projectId: inv.project_id });
+export const labelOf = (inv: { number: string | null; client_name?: string }) =>
   `${inv.number ?? 'Brouillon'} · ${inv.client_name ?? ''}`.trim();
 
 // Routes

@@ -7,6 +7,8 @@ const NOUN: Record<string, string> = {
   client: 'le client',
   project: 'le projet',
   invoice: 'la facture',
+  quote: 'le devis',
+  time: 'du temps sur',
   note: 'la note',
   sheet: 'la feuille',
   drawing: 'le dessin',
@@ -22,6 +24,8 @@ export const ENTITY_LABEL: Record<string, string> = {
   client: 'Clients',
   project: 'Projets',
   invoice: 'Factures',
+  quote: 'Devis',
+  time: 'Temps',
   note: 'Notes',
   sheet: 'Tableur',
   drawing: 'Dessins',
@@ -42,6 +46,10 @@ export function activityHref(a: Activity): string | null {
       return `/projects/${a.entity_id}`;
     case 'invoice':
       return `/invoices/${a.entity_id}`;
+    case 'quote':
+      return `/quotes/${a.entity_id}`;
+    case 'time':
+      return a.project_id ? `/projects/${a.project_id}?tab=time` : '/time';
     case 'note':
       return `/notes/${a.entity_id}`;
     case 'sheet':
@@ -66,11 +74,20 @@ export function describeActivity(a: Activity): { verb: string; target: string | 
   const label = a.label;
   const amount = typeof m.amount === 'number' ? money(m.amount) : null;
   const method = typeof m.method === 'string' ? PAYMENT_METHOD_LABEL[m.method as PaymentMethod] : null;
+  const duration = typeof m.duration === 'string' ? m.duration : null;
+
+  if (a.entity_type === 'time') {
+    const verb = { created: 'a ajouté', tracked: 'a enregistré', updated: 'a modifié', deleted: 'a supprimé' }[a.action] ?? 'a saisi';
+    return { verb: `${verb} ${duration ?? 'du temps'} sur`, target: label, detail: null };
+  }
 
   switch (a.action) {
     case 'created':
       if (a.entity_type === 'invoice') return { verb: 'a créé un brouillon de facture pour', target: label?.split(' · ')[1] ?? label, detail: null };
       if (a.entity_type === 'user') return { verb: 'a créé le compte de', target: label, detail: null };
+      if (a.entity_type === 'invoice' && typeof m.from_quote === 'string') return { verb: 'a transformé en facture le devis', target: m.from_quote, detail: label?.split(' · ')[1] ?? null };
+      if (a.entity_type === 'invoice' && typeof m.from_time === 'string') return { verb: 'a facturé le temps passé sur', target: label?.split(' · ')[1] ?? label, detail: m.from_time };
+      if (a.entity_type === 'quote') return { verb: 'a créé un devis pour', target: label?.split(' · ')[1] ?? label, detail: null };
       return { verb: `a créé ${noun}`, target: label, detail: null };
     case 'updated':
       if (a.entity_type === 'settings') return { verb: 'a mis à jour', target: label, detail: null };
@@ -81,6 +98,14 @@ export function describeActivity(a: Activity): { verb: string; target: string | 
       return { verb: `a changé le statut de ${noun}`, target: label, detail: typeof m.label === 'string' ? `→ ${m.label}` : null };
     case 'issued':
       return { verb: 'a émis la facture', target: label, detail: typeof m.total === 'number' ? money(m.total) : null };
+    case 'sent':
+      return { verb: 'a finalisé le devis', target: label, detail: typeof m.total === 'number' ? money(m.total) : null };
+    case 'accepted':
+      return { verb: 'a marqué comme accepté le devis', target: label, detail: null };
+    case 'declined':
+      return { verb: 'a marqué comme refusé le devis', target: label, detail: null };
+    case 'converted':
+      return { verb: 'a facturé le devis', target: label, detail: null };
     case 'payment':
       return { verb: 'a enregistré un paiement sur', target: label, detail: [amount, method].filter(Boolean).join(' · ') || null };
     case 'paid':

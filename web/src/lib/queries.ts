@@ -21,7 +21,10 @@ import type {
   NoteSummary,
   Project,
   ProjectDetail,
+  Quote,
+  QuoteDetail,
   SearchResults,
+  TimeEntry,
   SessionInfo,
   Settings,
   Drawing,
@@ -49,7 +52,15 @@ export const useInvoice = (id: string | undefined) =>
   useQuery({ queryKey: ['invoice', id], queryFn: get<InvoiceDetail>(`/invoices/${id}`), enabled: !!id });
 export const useNextInvoiceNumber = (year: number) =>
   useQuery({ queryKey: ['invoice-next', year], queryFn: get<{ seq: number; number: string }>(`/invoices/next-number?year=${year}`) });
-export const useCategoriesAll = () => useQuery({ queryKey: ['categories'], queryFn: get<Category[]>('/categories'), staleTime: 60_000 });
+export const useQuotes = () => useQuery({ queryKey: ['quotes'], queryFn: get<Quote[]>('/quotes') });
+export const useQuote = (id: string | undefined) =>
+  useQuery({ queryKey: ['quote', id], queryFn: get<QuoteDetail>(`/quotes/${id}`), enabled: !!id });
+export const useTime = (params: { from?: string; to?: string; user?: string; project?: string } = {}) => {
+  const qs = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => !!e[1]));
+  return useQuery({ queryKey: ['time', params], queryFn: get<TimeEntry[]>(`/time?${qs}`), placeholderData: (p) => p });
+};
+export const useRunningTimer = () => useQuery({ queryKey: ['time-running'], queryFn: get<TimeEntry | null>('/time/running') });
+export const useCategoriesAll =() => useQuery({ queryKey: ['categories'], queryFn: get<Category[]>('/categories'), staleTime: 60_000 });
 export function useCategories(scope: CategoryScope) {
   const q = useCategoriesAll();
   const data = useMemo(() => (q.data ?? []).filter((c) => c.scope === scope), [q.data, scope]);

@@ -3,8 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type PaymentMethod } from '../../../shared/constants.ts';
 import { addDaysISO, computeTotals, lineHT, todayISO } from '../../../shared/invoice.ts';
-import { invoiceSchema } from '../../../shared/schemas.ts';
-import type { Invoice } from '../../../shared/types.ts';
+import { invoiceSchema, quoteSchema } from '../../../shared/schemas.ts';
+import type { Invoice, Quote } from '../../../shared/types.ts';
 import { ClientPicker, Crumbs, PageHeader, ProjectPicker } from '../components/common.tsx';
 import { useCreate } from '../components/create.tsx';
 import { FitToWidth } from '../components/FitToWidth.tsx';
@@ -15,7 +15,7 @@ import { Field, Input, MoneyInput, Select, Textarea } from '../components/ui/for
 import { Menu } from '../components/ui/overlay.tsx';
 import { http } from '../lib/api.ts';
 import { money } from '../lib/format.ts';
-import { useAction, useCategories, useClients, useInvoice, useNextInvoiceNumber, useProjects, useSettings } from '../lib/queries.ts';
+import { useAction, useCategories, useClients, useInvoice, useNextInvoiceNumber, useProjects, useQuote, useSettings } from '../lib/queries.ts';
 import { useForm } from '../lib/use-form.ts';
 
 interface Line {
@@ -43,15 +43,22 @@ const qtyOf = (s: string) => {
   return Number.isFinite(n) ? n : 0;
 };
 
-export default function InvoiceEditor() {
+export type DocKind = 'invoice' | 'quote';
+
+/** Editor for invoices and quotes: same lines and totals, different dates and actions. */
+export default function InvoiceEditor({ kind = 'invoice' }: { kind?: DocKind }) {
   const { id } = useParams();
   const editing = !!id;
-  const { data: detail, isLoading } = useInvoice(id);
+  const quote = kind === 'quote';
+  const inv = useInvoice(quote ? undefined : id);
+  const q = useQuote(quote ? id : undefined);
+  const detail = quote ? q.data?.quote : inv.data?.invoice;
+  const isLoading = quote ? q.isLoading : inv.isLoading;
   const { data: settings } = useSettings();
   if ((editing && (isLoading || !detail)) || !settings) {
     return (
       <>
-        <PageHeader title={<Crumbs items={[{ label: 'Factures', to: '/invoices' }, { label: '…' }]} />} />
+        <PageHeader title={<Crumbs items={[quote ? { label: 'Devis', to: '/quotes' } : { label: 'Factures', to: '/invoices' }, { label: '…' }]} />} />
         <div className="panel-scroll">
           <div className="page">
             <DetailSkeleton />
@@ -60,10 +67,13 @@ export default function InvoiceEditor() {
       </>
     );
   }
-  return <Editor key={id ?? 'new'} invoice={detail?.invoice ?? null} settings={settings} />;
+  const doc = detail ? (quote ? { ...(detail as Quote), due_date: (detail as Quote).valid_until, payment_method: null, paid_total: 0 } : (detail as Invoice)) : null;
+  return <Editor key={id ?? 'new'} kind={kind} invoice={doc as Invoice | null} settings={settings} />;
 }
 
-function Editor({ invoice, settings }: { invoice: Invoice | null; settings: NonNullable<ReturnType<typeof useSettings>['data']> }) {
+function Editor({ kind, invoice, settings }: { kind: DocKind; invoice: Invoice | null; settings: NonNullable<ReturnType<typeof useSettings>['data']> }) {
+  const quote = kind === 'quote';
+  const base = quote ? '/quotes' : '/invoices';
   const navigate = useNavigate();
   const create = useCreate();
   const [params] = useSearchParams();
@@ -71,7 +81,7 @@ function Editor({ invoice, settings }: { invoice: Invoice | null; settings: NonN
   const { data: projects } = useProjects();
   const { data: categories } = useCategories('project');
   const defaultVat = settings.invoicing.default_vat_rate;
-  const terms = settings.invoicing.payment_terms_days;
+  const terms = quote ? (settings.invoicing.quote_validity_days ?? 30) : settings.invoicing.payment_terms_days;
   const today = todayISO();
   const year = Number((invoice?.issue_date ?? today).slice(0, 4));
   const { data: next } = useNextInvoiceNumber(year);
@@ -95,7 +105,7 @@ function Editor({ invoice, settings }: { invoice: Invoice | null; settings: NonN
           subject: '',
           issue_date: today,
           due_date: addDaysISO(today, terms),
-          payment_method: 'transfer',
+          payment_method: quote ? '' : 'transfer',
           notes: '',
           items: [],
         },
@@ -140,6 +150,10 @@ function Editor({ invoice, settings }: { invoice: Invoice | null; settings: NonN
 
   const save = useAction(
     async ({ data, issue }: { data: unknown; issue: boolean }) => {
+      if (quote) {
+        const saved = invoice ? await http.patch<Quote>(`/quotes/${invoice.id}`, data) : await http.post<Quote>('/quotes', data);
+        return issue && saved.status === 'draft' ? http.post<Quote>(`/quotes/${saved.id}/send`) : saved;
+      }
       if (invoice) {
         const saved = await http.patch<Invoice>(`/invoices/${invoice.id}`, data);
         if (issue && saved.status === 'draft') return http.post<Invoice>(`/invoices/${invoice.id}/issue`);
@@ -148,8 +162,9 @@ function Editor({ invoice, settings }: { invoice: Invoice | null; settings: NonN
       return http.post<Invoice>('/invoices', { ...(data as object), issue });
     },
     {
-      success: (inv, vars) => (vars.issue ? `Facture ${inv.number} émise` : invoice ? 'Facture enregistrée' : 'Brouillon enregistré'),
-      onSuccess: (inv) => navigate(`/invoices/${inv.id}`),
+      success: (doc, vars) =>
+        vars.issue ? (quote ? `Devis ${doc.number} finalisé` : `Facture ${doc.number} émise`) : invoice ? (quote ? 'Devis enregistré' : 'Facture enregistrée') : 'Brouillon enregistré',
+      onSuccess: (doc) => navigate(`${base}/${doc.id}`),
       onError: (e) => {
         f.applyServerErrors(e);
         setFormError(e.message);
@@ -164,7 +179,8 @@ function Editor({ invoice, settings }: { invoice: Invoice | null; settings: NonN
       payment_method: v.payment_method || null,
       items: v.items.map(({ description, quantity, unit_price, vat_rate }) => ({ description, quantity: qtyOf(quantity), unit_price: unit_price ?? 0, vat_rate })),
     };
-    const data = f.validate(invoiceSchema, payload);
+    const { due_date, payment_method, ...rest } = payload;
+    const data = quote ? f.validate(quoteSchema, { ...rest, valid_until: due_date || null }) : f.validate(invoiceSchema, { ...rest, due_date, payment_method });
     if (!data) {
       setFormError('Vérifiez les champs signalés');
       return;
@@ -179,10 +195,17 @@ function Editor({ invoice, settings }: { invoice: Invoice | null; settings: NonN
   return (
     <>
       <PageHeader
-        title={<Crumbs items={[{ label: 'Factures', to: '/invoices' }, { label: invoice ? (invoice.number ?? 'Brouillon') : 'Nouvelle facture' }]} />}
+        title={
+          <Crumbs
+            items={[
+              quote ? { label: 'Devis', to: '/quotes' } : { label: 'Factures', to: '/invoices' },
+              { label: invoice ? (invoice.number ?? 'Brouillon') : quote ? 'Nouveau devis' : 'Nouvelle facture' },
+            ]}
+          />
+        }
         actions={
           <>
-            <Link to={invoice ? `/invoices/${invoice.id}` : '/invoices'} className="btn btn-ghost btn-sm hide-sm">
+            <Link to={invoice ? `${base}/${invoice.id}` : base} className="btn btn-ghost btn-sm hide-sm">
               Annuler
             </Link>
             {isDraft ? (
@@ -197,8 +220,8 @@ function Editor({ invoice, settings }: { invoice: Invoice | null; settings: NonN
                 >
                   Enregistrer le brouillon
                 </Button>
-                <Button size="sm" variant="primary" icon={Send} loading={save.isPending && !!save.variables?.issue} onClick={() => submit(true)}>
-                  Émettre
+                <Button size="sm" variant="primary" icon={Send} loading={save.isPending && !!save.variables?.issue} onClick={() => submit(true)} title={quote ? 'Attribue un numéro au devis, prêt à envoyer' : undefined}>
+                  {quote ? 'Finaliser' : 'Émettre'}
                 </Button>
               </>
             ) : (
@@ -212,7 +235,7 @@ function Editor({ invoice, settings }: { invoice: Invoice | null; settings: NonN
       <div className="panel-scroll">
         <div className="invoice-editor">
           <div className="ie-form">
-            {invoice && invoice.status === 'sent' && (
+            {invoice && invoice.status === 'sent' && !quote && (
               <Callout tone="warn">
                 Cette facture a déjà été émise ({invoice.number}). Modifiez-la uniquement pour corriger une erreur avant envoi au client.
               </Callout>
@@ -241,7 +264,7 @@ function Editor({ invoice, settings }: { invoice: Invoice | null; settings: NonN
                 </Field>
               </div>
               <div className="form-grid cols-3">
-                <Field label="Date d'émission" error={f.errors.issue_date} htmlFor="inv-date">
+                <Field label={quote ? 'Date du devis' : "Date d'émission"} error={f.errors.issue_date} htmlFor="inv-date">
                   <Input
                     id="inv-date"
                     type="date"
@@ -249,18 +272,20 @@ function Editor({ invoice, settings }: { invoice: Invoice | null; settings: NonN
                     onChange={(x) => f.patch({ issue_date: x, due_date: x && (!v.due_date || v.due_date === addDaysISO(v.issue_date, terms)) ? addDaysISO(x, terms) : v.due_date })}
                   />
                 </Field>
-                <Field label="Échéance" error={f.errors.due_date} htmlFor="inv-due" hint={`${terms} jours par défaut`}>
+                <Field label={quote ? 'Valable jusqu’au' : 'Échéance'} error={f.errors.due_date ?? f.errors.valid_until} htmlFor="inv-due" hint={`${terms} jours par défaut`}>
                   <Input id="inv-due" type="date" value={v.due_date} onChange={(x) => f.set('due_date', x)} />
                 </Field>
-                <Field label="Moyen de paiement" htmlFor="inv-method">
-                  <Select
-                    id="inv-method"
-                    value={v.payment_method}
-                    onChange={(m) => f.set('payment_method', m)}
-                    placeholder="Non précisé"
-                    options={PAYMENT_METHODS.map((m) => ({ value: m, label: PAYMENT_METHOD_LABEL[m] }))}
-                  />
-                </Field>
+                {!quote && (
+                  <Field label="Moyen de paiement" htmlFor="inv-method">
+                    <Select
+                      id="inv-method"
+                      value={v.payment_method}
+                      onChange={(m) => f.set('payment_method', m)}
+                      placeholder="Non précisé"
+                      options={PAYMENT_METHODS.map((m) => ({ value: m, label: PAYMENT_METHOD_LABEL[m] }))}
+                    />
+                  </Field>
+                )}
               </div>
             </section>
 
@@ -379,15 +404,21 @@ function Editor({ invoice, settings }: { invoice: Invoice | null; settings: NonN
             </section>
 
             <section className="form-section">
-              <Field label="Mentions / conditions particulières" optional htmlFor="inv-notes" hint="Affiché sur la facture, sous les totaux.">
-                <Textarea id="inv-notes" value={v.notes} onChange={(x) => f.set('notes', x)} rows={3} placeholder="Acompte de 30 % versé le…, conditions de cession des droits…" />
+              <Field label="Mentions / conditions particulières" optional htmlFor="inv-notes" hint={quote ? 'Affiché sur le devis, sous les totaux.' : 'Affiché sur la facture, sous les totaux.'}>
+                <Textarea
+                  id="inv-notes"
+                  value={v.notes}
+                  onChange={(x) => f.set('notes', x)}
+                  rows={3}
+                  placeholder={quote ? 'Délais de réalisation, acompte de 30 % à la commande, cession des droits…' : 'Acompte de 30 % versé le…, conditions de cession des droits…'}
+                />
               </Field>
             </section>
           </div>
 
           <div className="ie-preview">
             <div className="ie-preview-label">
-              Aperçu{isDraft && next ? ` · le numéro ${next.number} sera attribué à l'émission` : ''}
+              Aperçu{isDraft ? (quote ? ' · le numéro sera attribué à la finalisation' : next ? ` · le numéro ${next.number} sera attribué à l'émission` : '') : ''}
             </div>
             <FitToWidth className="paper-scale" max={0.85}>
               <InvoiceDocument
@@ -405,7 +436,8 @@ function Editor({ invoice, settings }: { invoice: Invoice | null; settings: NonN
                 client={client ? snapshotFromClient(client) : null}
                 studio={settings.studio}
                 invoicing={settings.invoicing}
-                previewNumber={next?.number}
+                previewNumber={quote ? undefined : next?.number}
+                kind={kind}
               />
             </FitToWidth>
           </div>

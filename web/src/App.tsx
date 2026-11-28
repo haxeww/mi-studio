@@ -18,6 +18,9 @@ const ProjectDetail = lazy(lazyWithReload(() => import('./pages/ProjectDetail.ts
 const Invoices = lazy(lazyWithReload(() => import('./pages/Invoices.tsx')));
 const InvoiceEditor = lazy(lazyWithReload(() => import('./pages/InvoiceEditor.tsx')));
 const InvoiceView = lazy(lazyWithReload(() => import('./pages/InvoiceView.tsx')));
+const Quotes = lazy(lazyWithReload(() => import('./pages/Quotes.tsx')));
+const QuoteView = lazy(lazyWithReload(() => import('./pages/QuoteView.tsx')));
+const TimePage = lazy(lazyWithReload(() => import('./pages/Time.tsx')));
 const InvoicePrint = lazy(lazyWithReload(() => import('./pages/InvoicePrint.tsx')));
 const Finance = lazy(lazyWithReload(() => import('./pages/Finance.tsx')));
 const Notes = lazy(lazyWithReload(() => import('./pages/Notes.tsx')));
@@ -108,6 +111,11 @@ export function App() {
                 <Route path="invoices/new" element={<InvoiceEditor />} />
                 <Route path="invoices/:id/edit" element={<InvoiceEditor />} />
                 <Route path="invoices/:id" element={<InvoiceView />} />
+                <Route path="quotes" element={<Quotes />} />
+                <Route path="quotes/new" element={<InvoiceEditor kind="quote" />} />
+                <Route path="quotes/:id/edit" element={<InvoiceEditor kind="quote" />} />
+                <Route path="quotes/:id" element={<QuoteView />} />
+                <Route path="time" element={<TimePage />} />
                 <Route path="finance" element={<Finance />} />
                 <Route path="notes" element={<Notes />} />
                 <Route path="notes/:id" element={<Notes />} />

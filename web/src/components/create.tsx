@@ -24,10 +24,18 @@ interface CreateApi {
   newEvent: (defaults?: Partial<CalEvent>) => void;
   editEvent: (e: CalEvent) => void;
   newInvoice: (defaults?: { client_id?: string; project_id?: string }) => void;
+  newQuote: (defaults?: { client_id?: string; project_id?: string }) => void;
   newNote: (defaults?: { client_id?: string | null; project_id?: string | null; title?: string }) => Promise<void>;
 }
 
 const CreateContext = createContext<CreateApi | null>(null);
+
+function withRefs(path: string, d?: { client_id?: string; project_id?: string }) {
+  const qs = new URLSearchParams();
+  if (d?.client_id) qs.set('client', d.client_id);
+  if (d?.project_id) qs.set('project', d.project_id);
+  return qs.size ? `${path}?${qs}` : path;
+}
 
 export function CreateProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>(null);
@@ -48,12 +56,8 @@ export function CreateProvider({ children }: { children: ReactNode }) {
       editProject: (project) => open({ kind: 'project', project }),
       newEvent: (defaults) => open({ kind: 'event', defaults }),
       editEvent: (event) => open({ kind: 'event', event }),
-      newInvoice: (d) => {
-        const qs = new URLSearchParams();
-        if (d?.client_id) qs.set('client', d.client_id);
-        if (d?.project_id) qs.set('project', d.project_id);
-        navigate(`/invoices/new${qs.size ? `?${qs}` : ''}`);
-      },
+      newInvoice: (d) => navigate(withRefs('/invoices/new', d)),
+      newQuote: (d) => navigate(withRefs('/quotes/new', d)),
       newNote: async (d) => {
         try {
           const note = await http.post<Note>('/notes', {

@@ -3,6 +3,7 @@ import {
   CalendarPlus,
   ExternalLink,
   FilePlus2,
+  FileSignature,
   FolderPlus,
   Hash,
   Mail,
@@ -24,7 +25,7 @@ import type { ContactValue } from '../../../shared/types.ts';
 import { ActivityFeed, Amount, ClientMark, ClientStatusPill, Crumbs, PageHeader, UserName } from '../components/common.tsx';
 import { useCreate } from '../components/create.tsx';
 import { DocumentRows, UploadDialog } from '../components/documents.tsx';
-import { EventsList, InvoicesTable, NotesList, ProjectsTable, VaultMetaList, WebProjectsList } from '../components/entity-sections.tsx';
+import { EventsList, InvoicesTable, NotesList, ProjectsTable, QuotesTable, VaultMetaList, WebProjectsList } from '../components/entity-sections.tsx';
 import { usePresenceLabel } from '../components/layout/AppShell.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { DetailSkeleton, EmptyState, Tabs } from '../components/ui/display.tsx';
@@ -33,7 +34,7 @@ import { http } from '../lib/api.ts';
 import { clientContact, clientName, date, dateShort, domainOf, externalUrl, money, relative } from '../lib/format.ts';
 import { useAction, useClient } from '../lib/queries.ts';
 
-type Tab = 'overview' | 'projects' | 'invoices' | 'sites' | 'documents' | 'notes' | 'access' | 'activity';
+type Tab = 'overview' | 'projects' | 'quotes' | 'invoices' | 'sites' | 'documents' | 'notes' | 'access' | 'activity';
 
 export default function ClientDetail() {
   const { id } = useParams();
@@ -140,6 +141,9 @@ export default function ClientDetail() {
                   <Button size="sm" icon={FolderPlus} onClick={() => create.newProject({ client_id: c.id }, { navigate: false })}>
                     Projet
                   </Button>
+                  <Button size="sm" icon={FileSignature} onClick={() => create.newQuote({ client_id: c.id })} className="hide-sm">
+                    Devis
+                  </Button>
                   <Button size="sm" variant="primary" icon={FilePlus2} onClick={() => create.newInvoice({ client_id: c.id })}>
                     Facturer
                   </Button>
@@ -154,6 +158,7 @@ export default function ClientDetail() {
                     items={[
                       { value: 'overview', label: "Vue d'ensemble" },
                       { value: 'projects', label: 'Projets', count: data.projects.length },
+                      { value: 'quotes', label: 'Devis', count: data.quotes.length, hidden: !data.quotes.length },
                       { value: 'invoices', label: 'Factures', count: data.invoices.length },
                       { value: 'sites', label: 'Sites & domaines', count: webCount },
                       { value: 'documents', label: 'Documents', count: data.documents.length },
@@ -262,6 +267,12 @@ export default function ClientDetail() {
                           }
                         />
                       ))}
+
+                    {tab === 'quotes' && (
+                      <div className="card">
+                        <QuotesTable quotes={data.quotes} />
+                      </div>
+                    )}
 
                     {tab === 'invoices' && (
                       <div className="col gap-5">

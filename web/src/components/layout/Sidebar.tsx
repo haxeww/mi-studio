@@ -4,6 +4,7 @@ import {
   BellRing,
   CalendarDays,
   ChevronsUpDown,
+  FileSignature,
   FileText,
   FolderKanban,
   FolderOpen,
@@ -20,11 +21,13 @@ import {
   Settings,
   Sheet,
   Sun,
+  Timer,
   Users,
 } from 'lucide-react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { USER_ROLE_LABEL } from '../../../../shared/constants.ts';
 import { useAuth } from '../../lib/auth.tsx';
+import { SidebarTimer } from '../time.tsx';
 import { usePresence, useRealtimeStatus } from '../../lib/realtime.ts';
 import { setTheme, useTheme } from '../../lib/theme.ts';
 import { useChatUnread, useDashboard, useReminders, useUserMap } from '../../lib/queries.ts';
@@ -107,7 +110,9 @@ export function Sidebar({ onNavigate, onSearch }: { onNavigate: () => void; onSe
           <div className="sb-label">Activité</div>
           <Item to="/clients" icon={Users} label="Clients" />
           <Item to="/projects" icon={FolderKanban} label="Projets" />
+          <Item to="/quotes" icon={FileSignature} label="Devis" />
           <Item to="/invoices" icon={FileText} label="Factures" />
+          <Item to="/time" icon={Timer} label="Temps" />
           <Item to="/payment-reminders" icon={MailWarning} label="Relances" badge={dash?.revenue.overdue_count} badgeLabel="factures en retard" />
           <Item to="/finance" icon={BarChart3} label="Finances" />
         </div>
@@ -124,6 +129,10 @@ export function Sidebar({ onNavigate, onSearch }: { onNavigate: () => void; onSe
           <Item to="/activity" icon={Activity} label="Journal d'activité" />
           <Item to="/settings" icon={Settings} label="Paramètres" />
         </div>
+      </div>
+
+      <div className="sb-timer-wrap">
+        <SidebarTimer />
       </div>
 
       <div className="sb-foot">

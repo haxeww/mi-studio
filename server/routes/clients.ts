@@ -13,6 +13,8 @@ import {
   mapDocument,
   mapEvent,
   mapInvoice,
+  mapQuote,
+  QUOTE_SELECT,
   mapNoteSummary,
   mapPayment,
   mapProject,
@@ -68,6 +70,7 @@ clientRoutes.get('/:id', async (c) => {
     invoices: (await all(`${INVOICE_SELECT} WHERE i.client_id = ? ORDER BY i.issue_date DESC, i.created_at DESC`, id)).map((r) =>
       mapInvoice(r),
     ),
+    quotes: (await all(`${QUOTE_SELECT} WHERE q.client_id = ? ORDER BY q.issue_date DESC, q.created_at DESC`, id)).map((r) => mapQuote(r)),
     payments: (await all(`${PAYMENT_SELECT} WHERE i.client_id = ? ORDER BY pay.date DESC`, id)).map(mapPayment),
     documents: (await all(
       `${DOCUMENT_SELECT} WHERE d.client_id = ? OR d.project_id IN (SELECT id FROM projects WHERE client_id = ?) ORDER BY d.created_at DESC`,

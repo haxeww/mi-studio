@@ -418,4 +418,70 @@ export const migrations: string[] = [
     END IF;
   END $$;
   `,
+  /* 5: quotes and time tracking */ `
+  CREATE TABLE quotes (
+    id              TEXT PRIMARY KEY,
+    number          TEXT UNIQUE,
+    client_id       TEXT NOT NULL REFERENCES clients (id) ON DELETE RESTRICT,
+    project_id      TEXT REFERENCES projects (id) ON DELETE SET NULL,
+    status          TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','sent','accepted','declined')),
+    subject         TEXT,
+    issue_date      TEXT NOT NULL,
+    valid_until     TEXT,
+    notes           TEXT,
+    subtotal        INTEGER NOT NULL DEFAULT 0,
+    vat_total       INTEGER NOT NULL DEFAULT 0,
+    total           INTEGER NOT NULL DEFAULT 0,
+    sent_at         TEXT,
+    decided_at      TEXT,
+    invoice_id      TEXT REFERENCES invoices (id) ON DELETE SET NULL,
+    client_snapshot TEXT,
+    created_by      TEXT REFERENCES users (id) ON DELETE SET NULL,
+    updated_by      TEXT REFERENCES users (id) ON DELETE SET NULL,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+  );
+  CREATE INDEX idx_quotes_client ON quotes (client_id);
+  CREATE INDEX idx_quotes_project ON quotes (project_id);
+
+  CREATE TABLE quote_items (
+    id          TEXT PRIMARY KEY,
+    quote_id    TEXT NOT NULL REFERENCES quotes (id) ON DELETE CASCADE,
+    position    INTEGER NOT NULL,
+    description TEXT NOT NULL,
+    quantity    DOUBLE PRECISION NOT NULL,
+    unit_price  INTEGER NOT NULL,
+    vat_rate    DOUBLE PRECISION NOT NULL DEFAULT 0
+  );
+  CREATE INDEX idx_quote_items_quote ON quote_items (quote_id);
+
+  -- Time spent on projects. A running timer has started_at set; stopping it adds the elapsed
+  -- minutes. Billed entries point to the invoice they went on.
+  CREATE TABLE time_entries (
+    id          TEXT PRIMARY KEY,
+    project_id  TEXT NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+    user_id     TEXT REFERENCES users (id) ON DELETE SET NULL,
+    date        TEXT NOT NULL,
+    minutes     INTEGER NOT NULL DEFAULT 0,
+    description TEXT,
+    billable    INTEGER NOT NULL DEFAULT 1,
+    started_at  TEXT,
+    invoice_id  TEXT REFERENCES invoices (id) ON DELETE SET NULL,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+  );
+  CREATE INDEX idx_time_project ON time_entries (project_id, date);
+  CREATE INDEX idx_time_user ON time_entries (user_id, date);
+  CREATE UNIQUE INDEX idx_time_running ON time_entries (user_id) WHERE started_at IS NOT NULL;
+
+  ALTER TABLE quotes ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE quote_items ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE time_entries ENABLE ROW LEVEL SECURITY;
+  DO $$
+  BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+      REVOKE ALL ON quotes, quote_items, time_entries FROM anon, authenticated;
+    END IF;
+  END $$;
+  `,
 ];
