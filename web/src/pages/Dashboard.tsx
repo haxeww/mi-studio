@@ -29,6 +29,7 @@ import {
 import { useCreate } from '../components/create.tsx';
 import { InstallBanner } from '../components/install.tsx';
 import { NotificationPrompt } from '../components/notifications.tsx';
+import { StickyBoard } from '../components/stickies.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { EmptyState, Skeleton } from '../components/ui/display.tsx';
 import { Menu } from '../components/ui/overlay.tsx';
@@ -193,6 +194,23 @@ export default function Dashboard() {
               <div className="card-body flush">{data ? <UpcomingList items={data.upcoming} /> : <SkeletonBlock />}</div>
             </section>
           </div>
+
+          <section className="card mt-4">
+            <div className="card-head">
+              <div>
+                <div className="card-title">Post-it</div>
+                <div className="card-sub">Petites tâches du moment</div>
+              </div>
+              <div className="actions">
+                <Link to="/stickies" className="btn btn-ghost btn-sm">
+                  Tout voir <ArrowUpRight aria-hidden />
+                </Link>
+              </div>
+            </div>
+            <div className="card-body">
+              <StickyBoard limit={4} />
+            </div>
+          </section>
 
           <div className="dash-grid mt-4">
             <section className="card">

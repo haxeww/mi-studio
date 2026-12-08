@@ -1,6 +1,6 @@
 // Keeps the browser / phone status bar colour in step with the theme actually shown,
 // including when the user forces light or dark regardless of the system setting.
-const COLORS = { light: '#ffffff', dark: '#131219' } as const;
+const COLORS = { light: '#ffffff', dark: '#1b1b1f' } as const;
 
 export function applyThemeColor() {
   const forced = document.documentElement.dataset.theme as 'light' | 'dark' | undefined;

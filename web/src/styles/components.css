@@ -1,14 +1,14 @@
 /* Buttons */
 .btn {
-  --h: 32px;
+  --h: 34px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   height: var(--h);
-  padding: 0 12px;
+  padding: 0 14px;
   border-radius: var(--r);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -31,9 +31,9 @@
   opacity: 0.5;
 }
 .btn-sm {
-  --h: 28px;
-  padding: 0 10px;
-  font-size: 12.5px;
+  --h: 30px;
+  padding: 0 11px;
+  font-size: 13px;
   border-radius: var(--r-sm);
 }
 .btn-sm svg {
@@ -41,9 +41,9 @@
   height: 14px;
 }
 .btn-lg {
-  --h: 38px;
-  padding: 0 16px;
-  font-size: 14px;
+  --h: 40px;
+  padding: 0 18px;
+  font-size: 14.5px;
 }
 .btn-icon {
   width: var(--h);
@@ -55,7 +55,7 @@
 .btn-primary {
   background: var(--accent);
   color: var(--accent-fg);
-  box-shadow: var(--btn-highlight), 0 1px 2px rgba(60, 30, 200, 0.25);
+  box-shadow: var(--btn-highlight), 0 1px 2px rgba(60, 40, 200, 0.18);
 }
 .btn-primary:hover:not(:disabled) {
   background: var(--accent-hover);
@@ -181,13 +181,13 @@
 .select {
   width: 100%;
   min-width: 0;
-  height: 34px;
-  padding: 0 11px;
+  height: 38px;
+  padding: 0 12px;
   border-radius: var(--r);
   background: var(--surface);
   border: 1px solid var(--line-2);
   color: var(--fg);
-  font-size: 13.5px;
+  font-size: 14px;
   box-shadow: var(--shadow-xs);
   transition: border-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease), background-color var(--dur-1);
 }
@@ -487,7 +487,7 @@ input[type='time']::-webkit-calendar-picker-indicator {
   position: fixed;
   inset: 0;
   z-index: 80;
-  background: rgba(16, 12, 36, 0.32);
+  background: rgba(20, 19, 24, 0.3);
   backdrop-filter: blur(2px);
   display: grid;
   place-items: start center;
@@ -937,16 +937,16 @@ a.tag:hover {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 14px 16px 0;
-  min-height: 44px;
+  padding: 18px 22px 0;
+  min-height: 50px;
 }
 .card-title {
-  font-size: 13.5px;
+  font-size: 14.5px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 .card-sub {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--fg-3);
 }
 .card-head .actions {
@@ -956,7 +956,7 @@ a.tag:hover {
   gap: 4px;
 }
 .card-body {
-  padding: 14px 16px 16px;
+  padding: 16px 22px 22px;
 }
 .card-body.flush {
   padding: 6px 0 6px;
@@ -974,10 +974,10 @@ a.tag:hover {
   overflow: hidden;
 }
 .stat {
-  padding: 16px 18px 15px;
+  padding: 20px 22px 19px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
   position: relative;
   background: var(--surface);
@@ -994,7 +994,7 @@ a.tag:hover {
   }
 }
 .stat-label {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--fg-2);
   font-weight: 500;
   display: flex;
@@ -1007,7 +1007,7 @@ a.tag:hover {
   color: var(--fg-3);
 }
 .stat-value {
-  font-size: 24px;
+  font-size: 26px;
   font-weight: 600;
   letter-spacing: -0.025em;
   line-height: 1.1;
@@ -1020,7 +1020,7 @@ a.tag:hover {
   margin-left: 2px;
 }
 .stat-sub {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--fg-3);
   display: flex;
   align-items: center;
@@ -1070,13 +1070,13 @@ a.stat:hover {
 }
 .table {
   width: 100%;
-  font-size: 13px;
+  font-size: 13.5px;
 }
 .table th {
-  height: 36px;
-  padding: 0 12px;
+  height: 40px;
+  padding: 0 14px;
   text-align: left;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--fg-3);
   white-space: nowrap;
@@ -1101,8 +1101,8 @@ a.stat:hover {
   margin-left: 3px;
 }
 .table td {
-  height: 46px;
-  padding: 6px 12px;
+  height: 54px;
+  padding: 8px 14px;
   border-bottom: 1px solid var(--line);
   vertical-align: middle;
 }
@@ -1111,11 +1111,11 @@ a.stat:hover {
 }
 .table th:first-child,
 .table td:first-child {
-  padding-left: 20px;
+  padding-left: 28px;
 }
 .table th:last-child,
 .table td:last-child {
-  padding-right: 20px;
+  padding-right: 28px;
 }
 .table .num,
 .table th.num {
@@ -1133,22 +1133,22 @@ a.stat:hover {
   background: var(--surface-2);
 }
 .table.compact td {
-  height: 40px;
+  height: 46px;
 }
 .table.inset th:first-child,
 .table.inset td:first-child {
-  padding-left: 16px;
+  padding-left: 22px;
 }
 .table.inset th:last-child,
 .table.inset td:last-child {
-  padding-right: 16px;
+  padding-right: 22px;
 }
 .cell-main {
   font-weight: 500;
   color: var(--fg);
 }
 .cell-sub {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--fg-3);
 }
 .cell-flex {

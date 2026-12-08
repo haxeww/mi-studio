@@ -409,3 +409,22 @@ export type QuoteInput = z.infer<typeof quoteSchema>;
 export type EventInput = z.infer<typeof eventSchema>;
 export type StudioSettings = z.infer<typeof studioSettingsSchema>;
 export type InvoicingSettings = z.infer<typeof invoicingSettingsSchema>;
+
+export const STICKY_COLORS = ['yellow', 'pink', 'blue', 'green', 'violet'] as const;
+export type StickyColor = (typeof STICKY_COLORS)[number];
+const stickyItem = z.object({
+  id: z.string().min(1).max(40),
+  text: z.string().trim().max(200, '200 caractères maximum'),
+  done: z.boolean(),
+});
+const stickyShape = {
+  title: z.string().trim().max(80, '80 caractères maximum'),
+  color: z.enum(STICKY_COLORS),
+  items: z.array(stickyItem).max(40, '40 tâches maximum'),
+};
+export const stickySchema = z.object({
+  title: stickyShape.title.default(''),
+  color: stickyShape.color.default('yellow'),
+  items: stickyShape.items.default([]),
+});
+export const stickyPatchSchema = z.object(stickyShape).partial();

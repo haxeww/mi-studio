@@ -20,6 +20,7 @@ const InvoiceEditor = lazy(lazyWithReload(() => import('./pages/InvoiceEditor.ts
 const InvoiceView = lazy(lazyWithReload(() => import('./pages/InvoiceView.tsx')));
 const Quotes = lazy(lazyWithReload(() => import('./pages/Quotes.tsx')));
 const QuoteView = lazy(lazyWithReload(() => import('./pages/QuoteView.tsx')));
+const Stickies = lazy(lazyWithReload(() => import('./pages/Stickies.tsx')));
 const TimePage = lazy(lazyWithReload(() => import('./pages/Time.tsx')));
 const InvoicePrint = lazy(lazyWithReload(() => import('./pages/InvoicePrint.tsx')));
 const Finance = lazy(lazyWithReload(() => import('./pages/Finance.tsx')));
@@ -117,6 +118,7 @@ export function App() {
                 <Route path="quotes/:id" element={<QuoteView />} />
                 <Route path="time" element={<TimePage />} />
                 <Route path="finance" element={<Finance />} />
+                <Route path="stickies" element={<Stickies />} />
                 <Route path="notes" element={<Notes />} />
                 <Route path="notes/:id" element={<Notes />} />
                 <Route path="sheets" element={<Sheets />} />

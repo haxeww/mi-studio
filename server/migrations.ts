@@ -484,4 +484,27 @@ export const migrations: string[] = [
     END IF;
   END $$;
   `,
+
+  /* 6: sticky notes with short checklists */ `
+  -- Items are a small JSON array of { id, text, done }: a post-it is always edited as a whole.
+  CREATE TABLE stickies (
+    id         TEXT PRIMARY KEY,
+    title      TEXT NOT NULL DEFAULT '',
+    color      TEXT NOT NULL DEFAULT 'yellow',
+    items      TEXT NOT NULL DEFAULT '[]',
+    position   INTEGER NOT NULL DEFAULT 0,
+    created_by TEXT REFERENCES users (id) ON DELETE SET NULL,
+    updated_by TEXT REFERENCES users (id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  ALTER TABLE stickies ENABLE ROW LEVEL SECURITY;
+  DO $$
+  BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+      REVOKE ALL ON stickies FROM anon, authenticated;
+    END IF;
+  END $$;
+  `,
 ];

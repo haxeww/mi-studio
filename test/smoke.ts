@@ -718,6 +718,25 @@ await check('clients with issued invoices are kept', async () => {
   await call('POST', '/invoices', { token: owner, body: { client_id: c.json.id, issue_date: today, items } });
   expect(await call('DELETE', `/clients/${c.json.id}`, { token: owner }), 200);
 });
+await check('stickies: checklists shared by the studio, kept out of the journal', async () => {
+  const a = await call('POST', '/stickies', { token: owner, body: { title: 'Cette semaine', items: [{ id: 'a', text: 'Appeler Acme', done: false }] } });
+  expect(a, 201);
+  assert.equal(a.json.color, 'yellow');
+  const b = await call('POST', '/stickies', { token: member, body: { color: 'blue' } });
+  expect(b, 201);
+  const list = (await call('GET', '/stickies', { token: owner })).json;
+  assert.deepEqual(list.map((s: { id: string }) => s.id).slice(0, 2), [b.json.id, a.json.id], 'newest first');
+  const done = await call('PATCH', `/stickies/${a.json.id}`, { token: member, body: { items: [{ id: 'a', text: 'Appeler Acme', done: true }] } });
+  expect(done, 200);
+  assert.equal(done.json.items[0].done, true);
+  assert.equal(done.json.title, 'Cette semaine');
+  expect(await call('PATCH', `/stickies/${a.json.id}`, { token: owner, body: { color: 'orange' } }), 422);
+  expect(await call('PATCH', `/stickies/${a.json.id}`, { token: owner, body: { items: [{ id: 'x', text: 'x'.repeat(201), done: false }] } }), 422);
+  expect(await call('DELETE', `/stickies/${b.json.id}`, { token: owner }), 200);
+  expect(await call('PATCH', `/stickies/${b.json.id}`, { token: owner, body: { title: 'x' } }), 404);
+  const journal = await fake.db.query<{ n: number }>("SELECT count(*)::int AS n FROM activity WHERE entity_type = 'sticky'");
+  assert.equal(journal.rows[0].n, 0);
+});
 await check('every mutation was broadcast', async () => {
   const changes = fake.broadcasts.filter((b) => b.event === 'change');
   assert.ok(changes.length > 40, `only ${changes.length}`);

@@ -16,6 +16,7 @@ import {
   Monitor,
   Moon,
   NotebookPen,
+  StickyNote,
   PenTool,
   Search,
   Settings,
@@ -30,7 +31,7 @@ import { useAuth } from '../../lib/auth.tsx';
 import { SidebarTimer } from '../time.tsx';
 import { usePresence, useRealtimeStatus } from '../../lib/realtime.ts';
 import { setTheme, useTheme } from '../../lib/theme.ts';
-import { useChatUnread, useDashboard, useReminders, useUserMap } from '../../lib/queries.ts';
+import { useChatUnread, useDashboard, useReminders, useStickies, useUserMap } from '../../lib/queries.ts';
 import { todayISO } from '../../../../shared/invoice.ts';
 import { Avatar, Kbd } from '../ui/display.tsx';
 import { Menu } from '../ui/overlay.tsx';
@@ -50,9 +51,11 @@ export function Sidebar({ onNavigate, onSearch }: { onNavigate: () => void; onSe
   const { data: reminders } = useReminders();
   const today = todayISO();
   const dueReminders = (reminders ?? []).filter((r) => !r.done && r.date <= today && (!r.assignee_id || r.assignee_id === user.id)).length;
+  const { data: stickies } = useStickies();
+  const openTasks = (stickies ?? []).reduce((n, s) => n + s.items.filter((i) => !i.done && i.text).length, 0);
   const others = presence.filter((p) => p.user_id !== user.id);
 
-  const Item = ({ to, icon: Icon, label, badge, badgeLabel = 'en retard', tone, end }: { to: string; icon: typeof Users; label: string; badge?: number | null; badgeLabel?: string; tone?: 'accent'; end?: boolean }) => (
+  const Item = ({ to, icon: Icon, label, badge, badgeLabel = 'en retard', tone, end }: { to: string; icon: typeof Users; label: string; badge?: number | null; badgeLabel?: string; tone?: 'accent' | 'neutral'; end?: boolean }) => (
     <NavLink to={to} end={end} className={({ isActive }) => `sb-item ${isActive ? 'active' : ''}`} onClick={onNavigate}>
       <Icon aria-hidden />
       <span className="truncate">{label}</span>
@@ -119,6 +122,7 @@ export function Sidebar({ onNavigate, onSearch }: { onNavigate: () => void; onSe
         <div className="sb-section">
           <div className="sb-label">Espace de travail</div>
           <Item to="/notes" icon={NotebookPen} label="Notes" />
+          <Item to="/stickies" icon={StickyNote} label="Post-it" badge={openTasks} badgeLabel="tâches à faire" tone="neutral" />
           <Item to="/sheets" icon={Sheet} label="Tableur" />
           <Item to="/drawings" icon={PenTool} label="Dessins" />
           <Item to="/documents" icon={FolderOpen} label="Documents" />

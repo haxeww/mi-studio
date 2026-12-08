@@ -12,7 +12,7 @@ import type {
   QuoteStatus,
   UserRole,
 } from './constants.ts';
-import type { CellFormat, NoteBlock, InvoicingSettings, StudioSettings } from './schemas.ts';
+import type { CellFormat, NoteBlock, InvoicingSettings, StickyColor, StudioSettings } from './schemas.ts';
 
 export interface User {
   id: string;
@@ -580,4 +580,21 @@ export interface TimeSummary {
   billable_minutes: number;
   /** Billable time not on an invoice yet. */
   unbilled_minutes: number;
+}
+
+export interface StickyItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+export interface Sticky {
+  id: string;
+  title: string;
+  color: StickyColor;
+  items: StickyItem[];
+  position: number;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
 }

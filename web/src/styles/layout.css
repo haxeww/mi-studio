@@ -10,7 +10,7 @@
 }
 .main {
   min-width: 0;
-  padding: 8px 8px 8px 0;
+  padding: 10px 10px 10px 0;
   display: flex;
   height: 100%;
 }
@@ -37,7 +37,7 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 10px 10px 10px 10px;
+  padding: 12px 12px 12px 12px;
   gap: 2px;
   user-select: none;
 }
@@ -67,7 +67,7 @@
   font-weight: 800;
   font-size: 12.5px;
   letter-spacing: -0.02em;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 1px 2px rgba(60, 30, 200, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 1px 2px rgba(60, 40, 200, 0.2);
   flex-shrink: 0;
 }
 .brand-name {
@@ -90,8 +90,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 32px;
-  margin: 6px 0 10px;
+  height: 36px;
+  margin: 8px 0 12px;
   padding: 0 8px 0 10px;
   border-radius: var(--r);
   background: var(--surface);
@@ -129,27 +129,28 @@
   padding: 0 4px;
 }
 .sb-section {
-  margin-top: 14px;
+  margin-top: 18px;
 }
 .sb-section:first-child {
   margin-top: 2px;
 }
 .sb-label {
   font-size: 11.5px;
-  font-weight: 500;
+  font-weight: 550;
+  letter-spacing: 0.02em;
   color: var(--fg-3);
-  padding: 0 8px 4px;
+  padding: 0 10px 6px;
   display: flex;
   align-items: center;
 }
 .sb-item {
   display: flex;
   align-items: center;
-  gap: 9px;
-  height: 30px;
-  padding: 0 8px;
-  border-radius: 7px;
-  font-size: 13.5px;
+  gap: 10px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--r);
+  font-size: 14px;
   font-weight: 500;
   color: var(--fg-2);
   transition: background-color var(--dur-1), color var(--dur-1);
@@ -171,6 +172,7 @@
   background: var(--surface);
   color: var(--fg);
   box-shadow: var(--shadow-sm);
+  font-weight: 550;
 }
 .sb-item.active svg {
   color: var(--accent);
@@ -241,7 +243,7 @@
   align-items: center;
   gap: 10px;
   min-height: var(--header-h);
-  padding: 0 16px 0 20px;
+  padding: 0 20px 0 28px;
   border-bottom: 1px solid var(--line);
   flex-shrink: 0;
   background: var(--surface);
@@ -254,8 +256,8 @@
 .ph-title {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 14px;
+  gap: 9px;
+  font-size: 15px;
   font-weight: 600;
   min-width: 0;
   letter-spacing: -0.01em;
@@ -300,7 +302,7 @@ a.crumb:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 20px;
+  padding: 12px 28px;
   border-bottom: 1px solid var(--line);
   flex-wrap: wrap;
   flex-shrink: 0;
@@ -315,8 +317,8 @@ a.crumb:hover {
 
 /* Page bodies */
 .page {
-  padding: 28px 32px 48px;
-  max-width: 1320px;
+  padding: 36px 44px 64px;
+  max-width: 1280px;
   margin: 0 auto;
   width: 100%;
   animation: rise-in var(--dur-3) var(--ease-out);
@@ -561,7 +563,7 @@ a.crumb:hover {
     position: fixed;
     inset: 0;
     z-index: 60;
-    background: rgba(16, 12, 36, 0.35);
+    background: rgba(20, 19, 24, 0.32);
     animation: fade-in var(--dur-2);
   }
   .main {

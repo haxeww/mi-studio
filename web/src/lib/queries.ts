@@ -24,6 +24,7 @@ import type {
   Quote,
   QuoteDetail,
   SearchResults,
+  Sticky,
   TimeEntry,
   SessionInfo,
   Settings,
@@ -59,6 +60,7 @@ export const useTime = (params: { from?: string; to?: string; user?: string; pro
   const qs = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => !!e[1]));
   return useQuery({ queryKey: ['time', params], queryFn: get<TimeEntry[]>(`/time?${qs}`), placeholderData: (p) => p });
 };
+export const useStickies = () => useQuery({ queryKey: ['stickies'], queryFn: get<Sticky[]>('/stickies') });
 export const useRunningTimer = () => useQuery({ queryKey: ['time-running'], queryFn: get<TimeEntry | null>('/time/running') });
 export const useCategoriesAll =() => useQuery({ queryKey: ['categories'], queryFn: get<Category[]>('/categories'), staleTime: 60_000 });
 export function useCategories(scope: CategoryScope) {

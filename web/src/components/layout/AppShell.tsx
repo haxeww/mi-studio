@@ -26,6 +26,7 @@ const SECTION_LABEL: [RegExp, string][] = [
   [/^\/invoices/, 'Factures'],
   [/^\/finance/, 'Finances'],
   [/^\/notes/, 'Notes'],
+  [/^\/stickies/, 'Post-it'],
   [/^\/sheets/, 'Tableur'],
   [/^\/drawings/, 'Dessins'],
   [/^\/documents/, 'Documents'],
